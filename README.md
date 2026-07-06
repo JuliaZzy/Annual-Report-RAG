@@ -1,0 +1,198 @@
+# 上市公司年报 RAG 问答系统
+
+> 基于检索增强生成（RAG）的 A 股上市公司年度报告智能问答系统，提供**原生实现**与 **LangChain 实现**两套完整管线，覆盖数据获取 → PDF 解析 → 分块 → 向量索引 → 混合检索 → 重排 → 生成 → 评估的全流程。
+
+![Python](https://img.shields.io/badge/Python-3.10+-blue)
+![FAISS](https://img.shields.io/badge/VectorStore-FAISS-orange)
+![LangChain](https://img.shields.io/badge/Framework-LangChain-green)
+![License](https://img.shields.io/badge/License-MIT-lightgrey)
+
+---
+
+## ✨ 项目亮点
+
+- **真实数据、真实噪声**：数据来自巨潮资讯网（证监会指定披露平台），5 家公司 × 3 年 = 15 份年报 PDF（约 85 MB），包含扫描件、嵌套财务表格、页眉页脚等真实工程挑战。
+- **两套实现对照**：
+  - **原生版**（`src/`）—— 企业级生产参考，手动控制每个环节，**向量检索 + BM25 + RRF 融合 + CrossEncoder 重排**，约 700 行。
+  - **LangChain 版**（`src_langchain/`）—— 框架快速原型参考，基于 LCEL 组装链路，本地 BGE 离线 embedding，约 200 行。
+- **混合检索**：向量语义检索 + BM25 关键词检索，用 RRF（Reciprocal Rank Fusion）融合，互补语义理解与精确数字/代码匹配的盲区。
+- **可评估、可消融**：内置 20 道标准测试题（含"应拒绝"幻觉控制题），RAGAS 四项指标自动评估，支持「分块策略 × 检索方式」9 种组合的消融实验。
+- **一键服务化**：FastAPI HTTP 服务 + 教学可视化 Web 页面。
+
+---
+
+## 🏗️ 整体流水线
+
+```
+原始 PDF ──▶ 数据获取 ──▶ PDF 解析 ──▶ 文档分块 ──▶ 向量索引 ──▶ 问答流水线 ──▶ 评估
+         download    parse_pdf   chunk_docs   build_index   rag_pipeline   evaluation
+         (巨潮 API)  (表格+OCR    (三种策略)   (FAISS)      (检索→重排→生成) (RAGAS+消融)
+                     +章节结构)
+```
+
+问答流水线（原生版）：
+
+```
+用户提问 ─▶ [可选] 查询改写 ─▶ 向量检索(top-10) ┐
+                          └▶ BM25 检索(top-10) ┴▶ RRF 融合 ─▶ [可选] Rerank ─▶ top-4 ─▶ LLM 生成
+```
+
+---
+
+## 🧰 技术栈
+
+| 环节 | 原生版 | LangChain 版 |
+|------|--------|--------------|
+| PDF 解析 | pdfplumber + PyMuPDF + pytesseract | PyMuPDFLoader |
+| 分块 | 自实现三策略（fixed / semantic / hierarchical） | RecursiveCharacterTextSplitter |
+| Embedding | DashScope `text-embedding-v3`（API，1024 维） | 本地 `BAAI/bge-small-zh-v1.5`（512 维） |
+| 向量库 | FAISS `IndexFlatIP` | FAISS（LangChain 封装） |
+| 检索 | 向量 + BM25 + RRF + CrossEncoder Rerank | 单路向量检索 |
+| LLM | DashScope `qwen-plus`（temperature=0.1） | 同左 |
+| 服务 | FastAPI + uvicorn | — |
+
+---
+
+## 🚀 快速开始
+
+### 1. 安装依赖
+
+```bash
+pip install -r requirements.txt
+```
+
+### 2. 配置 API Key
+
+```bash
+# 方式一：复制示例文件后填入真实 key
+cp .env.example .env
+
+# 方式二：直接设置环境变量
+# Windows
+set DASHSCOPE_API_KEY=sk-xxxxxxxx
+# Linux / macOS
+export DASHSCOPE_API_KEY=sk-xxxxxxxx
+```
+
+> DashScope 控制台：https://dashscope.console.aliyun.com/ · 接口兼容 OpenAI 格式，也可替换为 DeepSeek / Ollama。
+
+### 3. 复现数据与索引
+
+> ⚠️ 出于体积考虑，`data/`、`models/`、`vectorstore/`（约 420MB PDF、模型权重、索引）**未纳入仓库**，需在本地运行脚本重新生成。
+
+**原生版（DashScope API）：**
+
+```bash
+python src/download_reports.py     # 下载 15 份年报 PDF → data/raw_pdf/
+python src/parse_pdf.py            # 解析为结构化 JSON → data/parsed/
+python src/chunk_documents.py      # 分块（默认 semantic）→ data/chunks/
+python src/build_index.py          # 构建 FAISS 向量索引 → vectorstore/  (约 0.35 元 / 5~10 分钟)
+```
+
+**LangChain 版（本地 BGE，全程免费离线）：**
+
+```bash
+python src_langchain/download_model.py   # 下载 BGE 模型 → models/
+python src_langchain/build_index_lc.py   # 构建索引 → vectorstore/faiss_lc/
+```
+
+### 4. 提问
+
+```bash
+# 原生版 —— 交互式 / 单次查询 / 带过滤
+python src/rag_pipeline.py
+python src/rag_pipeline.py --query "贵州茅台2023年营业收入是多少"
+python src/rag_pipeline.py --query "营业收入" --stock 600519 --year 2023
+
+# LangChain 版
+python src_langchain/rag_chain_lc.py
+```
+
+输出示例：
+
+```
+问题：贵州茅台2023年营业收入是多少
+贵州茅台2023年营业收入为人民币14,769,360.50万元[2]。
+── 来源 ──
+  [2] 600519 2023年报 · 第十节 > 三、关键审计事项 · 第56页
+```
+
+### 5. 启动 HTTP 服务（可选）
+
+```bash
+cd src && uvicorn serve:app --host 0.0.0.0 --port 8000
+# 浏览器打开 http://localhost:8000/docs 交互测试
+```
+
+```bash
+curl -X POST http://localhost:8000/query \
+  -H "Content-Type: application/json" \
+  -d '{"question": "贵州茅台2023年营业收入是多少"}'
+```
+
+---
+
+## 📊 评估
+
+内置 20 道标准题（`evaluation/questions.json`），RAGAS 四项指标自动评估：
+
+```bash
+python evaluation/evaluate.py --pipeline both   # 原生版 vs LangChain 版对比
+```
+
+最近一次评估结果（`evaluation/results/`）：
+
+| 指标 | 原生版 | LangChain 版 |
+|------|:------:|:------------:|
+| Faithfulness（忠实度） | **0.809** | 0.601 |
+| Answer Relevancy（答案相关性） | 0.549 | **0.634** |
+| Context Precision（上下文精确率） | **0.260** | 0.231 |
+| Context Recall（上下文召回率） | **0.378** | 0.250 |
+
+> 原生版凭借混合检索 + 重排在忠实度与召回上更优；指标绝对值偏低主要受财报表格解析噪声与评测题难度影响。
+
+消融实验（分块策略 × 检索方式，`Hit Rate` / `MRR`，不依赖 LLM）：
+
+```bash
+python evaluation/compare_strategies.py --strategies semantic,hierarchical --modes vector_only,bm25_only,hybrid
+```
+
+---
+
+## 📁 目录结构
+
+```
+rag_annual_report/
+├── src/                      # 原生版（DashScope API）
+│   ├── download_reports.py   # 巨潮 API 下载 PDF
+│   ├── parse_pdf.py          # PDF → 结构化 JSON blocks
+│   ├── chunk_documents.py    # blocks → chunks（三种策略）
+│   ├── build_index.py        # chunks → FAISS 向量索引
+│   ├── rag_pipeline.py       # 问答流水线（BM25+向量+RRF+Rerank+LLM）
+│   ├── serve.py              # FastAPI HTTP 服务
+│   └── static/index.html     # 可视化 Web 页面
+├── src_langchain/            # LangChain 版（本地 BGE + DashScope LLM）
+│   ├── download_model.py     # BGE 模型下载
+│   ├── build_index_lc.py     # PDF → FAISS（LangChain 链路）
+│   └── rag_chain_lc.py       # LCEL RAG 链
+├── evaluation/
+│   ├── questions.json        # 20 道标准测试题 + ground truth
+│   ├── evaluate.py           # RAGAS 四项指标评估
+│   ├── compare_strategies.py # 消融实验
+│   └── results/              # 评估结果（JSON/CSV）
+├── data/         # (gitignored) 原始 PDF / 解析 / 分块
+├── vectorstore/  # (gitignored) FAISS 索引
+├── models/       # (gitignored) 本地 BGE 模型
+└── requirements.txt
+```
+
+---
+
+## 📝 说明
+
+- 数据来自巨潮资讯网（`cninfo.com.cn`）公开披露信息，仅用于学习研究。
+- 本项目为 RAG 技术教学 / 作品集用途，非投资建议。
+
+## License
+
+MIT

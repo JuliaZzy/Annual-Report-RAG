@@ -1,0 +1,49 @@
+# ===== 大文件 / 可重新生成的产物（不上传 GitHub）=====
+# 原始 PDF、解析结果、切分 chunk 等数据
+data/
+# 本地下载的 embedding 模型权重
+models/
+# FAISS 向量索引
+vectorstore/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+ENV/
+
+# ===== Jupyter =====
+.ipynb_checkpoints/
+
+# ===== 环境变量 / 密钥 =====
+.env
+.env.*
+!.env.example
+*.key
+
+# ===== 编辑器 / 系统 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ===== 本地编辑器 / 工具配置 =====
+.claude/
+.vscode/
+
+# ===== 本地文档（不公开）=====
+ARCHITECTURE.md
+PROJECT_LOG.md
+RESUME_GUIDE.md
+USAGE_GUIDE.md
