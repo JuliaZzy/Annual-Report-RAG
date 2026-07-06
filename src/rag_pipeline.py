@@ -79,7 +79,10 @@ class VectorStore:
     def __init__(self, client: OpenAI):
         import faiss
         self.client    = client
-        self.index     = faiss.read_index(str(INDEX_PATH))
+        # faiss 的 C++ IO 层在 Windows 上无法打开含非 ASCII 字符（如中文）的路径，
+        # 改为先读字节再反序列化，兼容中文目录。
+        with open(INDEX_PATH, "rb") as f:
+            self.index = faiss.deserialize_index(np.frombuffer(f.read(), dtype="uint8"))
         with open(META_PATH, encoding="utf-8") as f:
             self.meta_list = json.load(f)
         logger.info(f"FAISS 索引加载完成，共 {self.index.ntotal} 条向量")

@@ -122,7 +122,10 @@ def build_faiss_index(chunks: list[dict], client: OpenAI):
     index_path = VECTORSTORE_DIR / "faiss_index.bin"
     meta_path  = VECTORSTORE_DIR / "faiss_meta.json"
 
-    faiss.write_index(index, str(index_path))
+    # faiss 的 C++ IO 层在 Windows 上无法写入含非 ASCII 字符（如中文）的路径，
+    # 改为序列化成字节后用 Python 写文件，兼容中文目录。
+    with open(index_path, "wb") as f:
+        f.write(faiss.serialize_index(index).tobytes())
     logger.info(f"FAISS 索引已保存 → {index_path}  ({index_path.stat().st_size//1024} KB)")
 
     meta_list = [
