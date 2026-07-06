@@ -11,17 +11,7 @@
 
 ## 🖥️ 界面预览
 
-<!--
-  截图放置说明：
-  1. 启动 Web 服务：cd src && uvicorn serve:app --port 8000，浏览器打开 http://localhost:8000
-  2. 提一个问题（如“贵州茅台2023年营业收入是多少”），截下含答案 + 来源引用的完整页面
-  3. 把图片保存为 docs/screenshot.png（放到项目根目录下的 docs/ 文件夹）
-  4. 删除本注释，取消下面一行的注释即可显示
-  录制 GIF 效果更佳（可用 ScreenToGif / LICEcap），命名 docs/demo.gif 并替换下方路径。
--->
-<!-- ![年报 RAG 问答系统 Web 界面](docs/screenshot.png) -->
-
-> 📸 _运行截图待补充：Web 问答界面（含答案与来源引用）。_
+![年报 RAG 问答系统 Web 界面](docs/screenshot.png)
 
 ---
 
