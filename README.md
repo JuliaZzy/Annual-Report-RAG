@@ -82,9 +82,20 @@ export DASHSCOPE_API_KEY=sk-xxxxxxxx
 
 > DashScope 控制台：https://dashscope.console.aliyun.com/ · 接口兼容 OpenAI 格式，也可替换为 DeepSeek / Ollama。
 
-### 3. 复现数据与索引
+### 3. 使用现成数据与索引
 
-> ⚠️ 出于体积考虑，`data/`、`models/`、`vectorstore/`（约 420MB PDF、模型权重、索引）**未纳入仓库**，需在本地运行脚本重新生成。
+仓库已包含 15 份原始年报 PDF、DeepDOC 解析结果，以及 `vectorstore/faiss_lc/` 中配套的 LangChain 索引，合计约 153 MiB。使用 LangChain 版时无需重新下载年报、解析 PDF 或构建索引。该索引对应 2026-12-15 表格行整理后的版本，评测结果见 `evaluation/results/langchain_20261215_010623.json`。
+
+模型权重 `models/` 未上传。安装依赖、配置 API Key 后，先准备与索引一致的 embedding 模型，再直接提问：
+
+```bash
+python src_langchain/download_model.py   # 下载 BAAI/bge-small-zh-v1.5
+python src_langchain/rag_chain_lc.py     # 加载仓库内现成索引
+```
+
+首次检索时，若本地没有 `BAAI/bge-reranker-base`，程序会自动下载重排模型，需要联网；使用现成索引不需要下载 DeepDOC 解析模型。
+
+以下步骤用于重新构建；原生版的解析、分块和索引未包含在仓库内，使用原生版时仍需生成。
 
 **原生版（DashScope API）：**
 
@@ -193,8 +204,8 @@ rag_annual_report/
 │   ├── evaluate.py           # RAGAS 四项指标评估
 │   ├── compare_strategies.py # 消融实验
 │   └── results/              # 评估结果（JSON/CSV）
-├── data/         # (gitignored) 原始 PDF / 解析 / 分块
-├── vectorstore/  # (gitignored) FAISS 索引
+├── data/         # 原始 PDF、清单及 DeepDOC 解析结果
+├── vectorstore/  # 已构建的 LangChain FAISS 索引及配套文档
 ├── models/       # (gitignored) 本地 BGE 模型
 └── requirements.txt
 ```

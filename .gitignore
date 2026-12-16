@@ -1,10 +1,6 @@
-# ===== 大文件 / 可重新生成的产物（不上传 GitHub）=====
-# 原始 PDF、解析结果、切分 chunk 等数据
-data/
+# ===== 模型权重（不上传 GitHub）=====
 # 本地下载的 embedding 模型权重
 models/
-# FAISS 向量索引
-vectorstore/
 
 # ===== Python =====
 __pycache__/
