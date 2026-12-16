@@ -225,7 +225,7 @@ def query_debug(req: QueryRequest):
         context, cits = _module.build_context(final)
 
         # ⑤ LLM 生成
-        answer = _module.call_llm(req.question, context, pipeline.client)
+        answer, _usage = _module.call_llm(req.question, context, pipeline.client)
 
     except Exception as e:
         logger.error(f"Debug Pipeline 异常: {e}", exc_info=True)

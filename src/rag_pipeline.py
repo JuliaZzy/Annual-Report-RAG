@@ -283,7 +283,16 @@ def build_context(retrieved: list[dict]) -> tuple[str, list[dict]]:
     return "\n\n---\n\n".join(parts), citations
 
 
-def call_llm(query: str, context: str, client: OpenAI) -> str:
+def _usage_from_response(resp) -> dict:
+    usage = getattr(resp, "usage", None)
+    return {
+        "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+        "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+        "total_tokens": int(getattr(usage, "total_tokens", 0) or 0),
+    }
+
+
+def call_llm(query: str, context: str, client: OpenAI) -> tuple[str, dict]:
     user_msg = (
         f"【参考资料】\n{context}\n\n"
         f"【问题】\n{query}\n\n"
@@ -297,7 +306,7 @@ def call_llm(query: str, context: str, client: OpenAI) -> str:
         ],
         temperature=0.1,
     )
-    return resp.choices[0].message.content
+    return resp.choices[0].message.content, _usage_from_response(resp)
 
 
 # ── 完整流水线 ────────────────────────────────────────────────────────────────
@@ -353,6 +362,7 @@ class RAGPipeline:
             return {
                 "answer": "未找到相关内容，无法回答此问题。",
                 "citations": [], "retrieved": [],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             }
         # 阈值始终用 vec_score（余弦相似度，0~1 可解释）；rrf_score 量纲不同不适合做阈值
         top_score = final[0].get("vec_score", final[0].get("rerank_score", 1.0))
@@ -360,13 +370,14 @@ class RAGPipeline:
             return {
                 "answer": "根据年报知识库未能找到与该问题相关的内容，建议直接查阅原始年报。",
                 "citations": [], "retrieved": final,
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             }
 
         # ⑥ LLM 生成
         context, citations = build_context(final)
-        answer = call_llm(question, context, self.client)
+        answer, usage = call_llm(question, context, self.client)
 
-        return {"answer": answer, "citations": citations, "retrieved": final}
+        return {"answer": answer, "citations": citations, "retrieved": final, "usage": usage}
 
 
 # ── 入口 ──────────────────────────────────────────────────────────────────────

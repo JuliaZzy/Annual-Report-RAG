@@ -5,8 +5,8 @@ RAG 问答链（LangChain LCEL 版）
 ┌──────────────────┬──────────────────────┬──────────────────────┐
 │ 环节             │ 原生版               │ LangChain 版         │
 ├──────────────────┼──────────────────────┼──────────────────────┤
-│ 检索             │ FAISS + BM25 混合    │ FAISS 单路           │
-│ 排序             │ RRF + CrossEncoder   │ 相似度得分直接排序   │
+│ 检索             │ FAISS + BM25 混合    │ 元数据路由 + FAISS + BM25 │
+│ 排序             │ RRF + CrossEncoder   │ RRF + bge-reranker   │
 │ 链路组织         │ 手写流程控制         │ LCEL pipe (|) 操作符 │
 │ 输入输出         │ dict                 │ Runnable 统一接口    │
 │ 代码量           │ ~300 行              │ ~120 行              │
@@ -31,9 +31,11 @@ LCEL（LangChain Expression Language）核心概念：
 """
 
 import os
+import re
 import argparse
 import logging
 from pathlib import Path
+from typing import Optional
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -43,18 +45,73 @@ VECTORSTORE_DIR = BASE_DIR / "vectorstore" / "faiss_lc"
 MODELS_DIR      = BASE_DIR / "models"
 BGE_MODEL_PATH  = MODELS_DIR / "bge-small-zh-v1.5"
 
+
+RERANKER_PATH   = MODELS_DIR / "bge-reranker-base"
+# bge 中文检索的官方 query 指令。只加在查询侧，文档向量建库时不加。
+BGE_QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
+
+# 语料里只有这 5 家、这 3 年。路由时按长名称优先，避免「平安」这类短词误伤。
+COMPANIES = (
+    ("600519", ("贵州茅台", "茅台")),
+    ("000858", ("五粮液",)),
+    ("601318", ("中国平安",)),
+    ("300750", ("宁德时代", "宁德")),
+    ("002415", ("海康威视", "海康")),
+)
+CORPUS_YEARS = range(2021, 2024)
+
+TOP_K_EACH   = 8     # 每个（公司, 年份）目标，向量和 BM25 各取多少
+RERANK_POOL  = 24    # 送进 CrossEncoder 的候选上限
+TOP_K_SINGLE = 4     # 单公司单年，交给 LLM 的条数
+TOP_K_EACH_FINAL = 2 # 多年份 / 多公司时，每个目标至少保留的条数
+TOP_K_MULTI  = 6
+RRF_K        = 60
+
+# 问题里出现这些词时，优先召回正文里真正写了该指标的块。
+# 按更具体的词放前面：「销售毛利率」要先于「毛利率」。
+SPECIFIC_TERMS = (
+    "基本每股收益",
+    "销售毛利率",
+    "毛利率",
+    "研发费用率",
+    "研发费用",
+    "研发投入",
+    "保险业务收入",
+    "归属于上市公司股东的净利润",
+    "归属于母公司股东的净利润",
+    "净利润",
+    "营业总收入",
+    "营业收入",
+)
+
+
+def load_project_env() -> None:
+    """读取项目根目录 .env。已存在的环境变量优先，不覆盖。"""
+    env_path = BASE_DIR / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_project_env()
+
 DASHSCOPE_URL   = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 LLM_MODEL       = "qwen-plus"
 
 SYSTEM_PROMPT = """你是一个专业的财务分析助手，专门回答关于中国上市公司年度报告的问题。
 
 回答规则：
-1. 只根据【参考资料】中的内容回答，不得编造资料外的数据
-2. 若参考资料不足以支撑回答，直接说"根据提供的资料无法回答此问题"
-3. 引用具体数据时，在句末标注来源文件名，如：营业收入为1476亿元（来源：贵州茅台2023年报）
-4. 数字要精确，回答简洁，重点突出"""
-
-
+1. 只使用【参考资料】里已经写明的数字和表述。不要把万元自行换算成亿元，不要补充资料中没有的同比、比例或排名。
+2. 问题指定了公司或年份时，只用该公司、该年份的资料。多年份或多家公司要分开写，不要把不同年份的数字混在一起。
+3. 资料不足以回答时，直接说"根据提供的资料无法回答此问题"。
+4. 不回答实时股价、买卖建议和个人财富。年报没有写明的未来计划，不要当成确定事实。
+5. 同一张表经常并列本年和上年。只取问题所问年份、或标注为「本期」的数字；「上期」「上年」「调整前」的数字不要当成答案。
+6. 引用数据时在句末标注来源编号，例如：营业收入为14,769,360.50万元[1]。回答简洁。"""
 # ── 组件初始化 ────────────────────────────────────────────────────────────────
 
 def get_llm():
@@ -107,6 +164,325 @@ def get_vectorstore(embeddings):
 
 # ── LCEL 链构建 ───────────────────────────────────────────────────────────────
 
+# ── 查询路由 / 混合检索 / 重排 ────────────────────────────────────────────────
+
+def extract_companies(question: str) -> list[str]:
+    """从问题里识别股票代码。一家公司只记一次。"""
+    found = []
+    for code, aliases in COMPANIES:
+        if any(alias in question for alias in aliases):
+            found.append(code)
+    return found
+
+
+def extract_years(question: str) -> list[str]:
+    """识别单一年份，以及「2021年至2023年」这类区间。"""
+    years = {int(y) for y in re.findall(r"20\d{2}", question)}
+    for match in re.finditer(r"(20\d{2})\s*年?\s*(?:至|到|—|–|-|~|～)\s*(20\d{2})", question):
+        start, end = int(match.group(1)), int(match.group(2))
+        years.update(range(min(start, end), max(start, end) + 1))
+    return [str(year) for year in sorted(years) if year in CORPUS_YEARS]
+
+
+def retrieval_targets(question: str) -> list[tuple[Optional[str], Optional[str]]]:
+    """
+    拆成若干（股票代码, 年份）检索目标。
+    比较题和趋势题必须按目标分别召回，否则 top-k 会被其中一家/一年占满。
+    """
+    companies = extract_companies(question)
+    years = extract_years(question)
+    if companies and years:
+        return [(code, year) for code in companies for year in years]
+    if companies:
+        return [(code, None) for code in companies]
+    if years:
+        return [(None, year) for year in years]
+    return [(None, None)]
+
+
+def _metadata_filter(stock_code: Optional[str], year: Optional[str]):
+    filt = {}
+    if stock_code:
+        filt["stock_code"] = stock_code
+    if year:
+        filt["year"] = year
+    return filt or None
+
+
+def _doc_key(doc) -> str:
+    meta = doc.metadata or {}
+    return f"{meta.get('source','')}|{meta.get('page','')}|{doc.page_content[:80]}"
+
+
+def reciprocal_rank_fusion(*ranked_lists: list, k: int = RRF_K) -> list:
+    """RRF：score(d) = Σ 1 / (k + rank)。向量和关键词各有盲区，用名次而不是分数相加。"""
+    scores: dict[str, float] = {}
+    chosen = {}
+    for ranked in ranked_lists:
+        for rank, doc in enumerate(ranked, 1):
+            key = _doc_key(doc)
+            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
+            chosen.setdefault(key, doc)
+    return [chosen[key] for key in sorted(scores, key=lambda item: -scores[item])]
+
+
+def clean_page_text(text: str) -> str:
+    """去掉页眉和「56 / 143」这类页码，避免模型把页码当成财务数字。"""
+    kept = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if re.fullmatch(r"\d+\s*/\s*\d+", stripped):
+            continue
+        if len(stripped) <= 40 and re.search(r"年年度报告(全文)?$", stripped):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
+class AnnualReportRetriever:
+    """
+    LangChain BaseRetriever：
+      1. 从问题解析公司和年份，按目标分别检索
+      2. 每个目标做 FAISS + jieba BM25，再用 RRF 融合
+      3. bge-reranker-base 精排；多目标时按公司/年份配额保留，避免一边挤掉另一边
+    """
+
+    def __init__(self, vectorstore):
+        from langchain_core.retrievers import BaseRetriever
+
+        self.vectorstore = vectorstore
+        self._bm25 = None
+        self._bm25_docs = None
+        self._reranker = None
+        self._impl = self._build_retriever(BaseRetriever)
+
+    def _build_retriever(self, base_cls):
+        outer = self
+
+        class _Retriever(base_cls):
+            def _get_relevant_documents(self, query: str, *, run_manager=None):
+                return outer.retrieve(query)
+
+        return _Retriever()
+
+    def invoke(self, query: str, config=None):
+        return self._impl.invoke(query, config)
+
+    def __or__(self, other):
+        return self._impl | other
+
+    def _ensure_bm25(self):
+        if self._bm25 is not None:
+            return
+        import jieba
+        from rank_bm25 import BM25Okapi
+
+        docs = list(self.vectorstore.docstore._dict.values())
+        logger.info(f"构建 BM25 索引（{len(docs)} 个 chunk，首次提问会稍慢）...")
+        tokenized = [list(jieba.cut(doc.page_content)) for doc in docs]
+        self._bm25 = BM25Okapi(tokenized)
+        self._bm25_docs = docs
+        logger.info("BM25 索引完成")
+
+    def _ensure_reranker(self):
+        if self._reranker is not None:
+            return
+        from sentence_transformers import CrossEncoder
+
+        model_name = str(RERANKER_PATH) if RERANKER_PATH.exists() else "BAAI/bge-reranker-base"
+        logger.info(f"加载 Reranker: {model_name}")
+        self._reranker = CrossEncoder(model_name, max_length=512)
+
+    def _vector_search(self, query: str, stock_code, year, k: int) -> list:
+        filt = _metadata_filter(stock_code, year)
+        # 带过滤时必须先多取再筛。默认 fetch_k=20，在 1 万条里按公司年份过滤经常筛空。
+        fetch_k = 600 if filt else k
+        pairs = self.vectorstore.similarity_search_with_score(
+            BGE_QUERY_PREFIX + query,
+            k=k,
+            filter=filt,
+            fetch_k=fetch_k,
+        )
+        return [doc for doc, _score in pairs]
+
+    def _bm25_search(self, query: str, stock_code, year, k: int) -> list:
+        import jieba
+        import numpy as np
+
+        self._ensure_bm25()
+        scores = self._bm25.get_scores(list(jieba.cut(query)))
+        order = np.argsort(scores)[::-1]
+        picked = []
+        for idx in order:
+            if scores[idx] <= 0:
+                break
+            doc = self._bm25_docs[idx]
+            meta = doc.metadata or {}
+            if stock_code and str(meta.get("stock_code", "")) != stock_code:
+                continue
+            if year and str(meta.get("year", "")) != year:
+                continue
+            picked.append(doc)
+            if len(picked) >= k:
+                break
+        return picked
+
+    def _rerank(self, query: str, docs: list) -> list:
+        if not docs:
+            return []
+        self._ensure_reranker()
+        pool = docs[:RERANK_POOL]
+        pairs = [(query, doc.page_content[:1800]) for doc in pool]
+        scores = self._reranker.predict(pairs, show_progress_bar=False)
+        ranked = [doc for _score, doc in sorted(zip(scores, pool), key=lambda item: -float(item[0]))]
+        return ranked
+
+    def _select(self, ranked: list, targets: list) -> list:
+        if len(targets) <= 1:
+            return ranked[:TOP_K_SINGLE]
+
+        buckets: dict[tuple, list] = {}
+        for doc in ranked:
+            meta = doc.metadata or {}
+            key = (str(meta.get("stock_code", "")), str(meta.get("year", "")))
+            buckets.setdefault(key, []).append(doc)
+
+        selected = []
+        seen = set()
+        for docs in buckets.values():
+            for doc in docs[:TOP_K_EACH_FINAL]:
+                key = _doc_key(doc)
+                if key in seen:
+                    continue
+                seen.add(key)
+                selected.append(doc)
+                if len(selected) >= TOP_K_MULTI:
+                    return selected
+        for doc in ranked:
+            key = _doc_key(doc)
+            if key in seen:
+                continue
+            seen.add(key)
+            selected.append(doc)
+            if len(selected) >= TOP_K_MULTI:
+                break
+        return selected
+
+    def _matched_terms(self, query: str) -> list[str]:
+        return [term for term in SPECIFIC_TERMS if term in query]
+
+    def _lexical_hits(self, query: str, stock_code, year, k: int) -> list:
+        """在该公司该年份里，找出正文包含指标原文的块，并按 BM25 排序。"""
+        terms = self._matched_terms(query)
+        if not terms:
+            return []
+        self._ensure_bm25()
+        # 「销售毛利率」在正文里常常只写成「毛利率」，按从具体到宽泛逐个退让
+        scoped = []
+        for doc in self._bm25_docs:
+            meta = doc.metadata or {}
+            if stock_code and str(meta.get("stock_code", "")) != stock_code:
+                continue
+            if year and str(meta.get("year", "")) != year:
+                continue
+            scoped.append(doc)
+        matched = []
+        primary = terms[0]
+        for term in terms:
+            matched = [doc for doc in scoped if term in doc.page_content]
+            if matched:
+                primary = term
+                break
+        if not matched:
+            return []
+        score_of = self._bm25_score_map(query + " " + primary)
+        matched.sort(key=lambda doc: -score_of.get(id(doc), 0.0))
+        return matched[:k]
+
+    def _bm25_score_map(self, query: str) -> dict:
+        import jieba
+
+        self._ensure_bm25()
+        scores = self._bm25.get_scores(list(jieba.cut(query)))
+        return {id(doc): float(scores[i]) for i, doc in enumerate(self._bm25_docs)}
+
+    def retrieve(self, query: str) -> list:
+        targets = retrieval_targets(query)
+        terms = self._matched_terms(query)
+        # 把指标词再拼一次，避免长问题把「基本每股收益」「毛利率」的权重冲掉
+        search_query = query if not terms else f"{query} {terms[0]}"
+        per_target = []
+        for stock_code, year in targets:
+            vector_hits = self._vector_search(search_query, stock_code, year, TOP_K_EACH)
+            bm25_hits = self._bm25_search(search_query, stock_code, year, TOP_K_EACH)
+            fused = reciprocal_rank_fusion(vector_hits, bm25_hits)
+            lexical = self._lexical_hits(query, stock_code, year, TOP_K_EACH)
+            if lexical:
+                seen = {_doc_key(doc) for doc in lexical}
+                merged = list(lexical)
+                for doc in fused:
+                    key = _doc_key(doc)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    merged.append(doc)
+                per_target.append(merged[:TOP_K_EACH])
+            else:
+                per_target.append(fused[:TOP_K_EACH])
+        # 交错合并，避免多年份时排在前面的年份占满重排名额
+        interleaved = []
+        for i in range(TOP_K_EACH):
+            for group in per_target:
+                if i < len(group):
+                    interleaved.append(group[i])
+        ranked = self._prefer_current_period(self._rerank(query, interleaved), query)
+        return self._select(ranked, targets)
+
+    def _prefer_current_period(self, ranked: list, query: str) -> list:
+        """
+        年报表格会把本年和上年排在一起。CrossEncoder 经常把「调整前/上期」列排到前面，
+        这里把不含这些对照列、且命中指标原文的片段提前。
+        """
+        terms = self._matched_terms(query)
+        years = extract_years(query)
+        if not terms or not ranked:
+            return ranked
+
+        def penalty(doc) -> int:
+            text = doc.page_content
+            score = 0
+            if not any(term in text for term in terms):
+                score += 5
+            score += text.count("调整前") + text.count("上期") + text.count("上年同期")
+            if years and any(year in text for year in years):
+                score -= 2
+            return score
+
+        return sorted(ranked, key=penalty)
+
+
+def format_docs(docs) -> str:
+    """把 Document 列表格式化成带公司和年份的上下文。"""
+    parts = []
+    for i, doc in enumerate(docs, 1):
+        meta = doc.metadata or {}
+        company = meta.get("company_name", "")
+        year = meta.get("year", "")
+        page = meta.get("page", "")
+        label = f"[{i}] {company} {year}年报".strip()
+        if page != "":
+            try:
+                label += f" 第{int(page) + 1}页"
+            except (TypeError, ValueError):
+                pass
+        parts.append(f"{label}\n{clean_page_text(doc.page_content)}")
+    return "\n\n---\n\n".join(parts)
+
+
+def build_retriever(vectorstore) -> AnnualReportRetriever:
+    return AnnualReportRetriever(vectorstore)
+
+
 def build_chain(vectorstore):
     """
     构建标准 RAG 链。
@@ -133,30 +509,12 @@ def build_chain(vectorstore):
                       │
                   answer (str)
     """
-    from langchain_openai import ChatOpenAI
     from langchain_core.prompts import ChatPromptTemplate
     from langchain_core.runnables import RunnablePassthrough
     from langchain_core.output_parsers import StrOutputParser
 
     llm = get_llm()
-
-    retriever = vectorstore.as_retriever(
-        search_type="similarity",
-        search_kwargs={"k": 4},
-    )
-
-    # 将 Document 列表格式化为带编号的上下文字符串
-    def format_docs(docs) -> str:
-        parts = []
-        for i, doc in enumerate(docs, 1):
-            meta     = doc.metadata
-            filename = meta.get("filename", "")
-            page     = meta.get("page", "")
-            label    = f"[{i}] {filename}"
-            if page:
-                label += f" 第{page+1}页"
-            parts.append(f"{label}\n{doc.page_content}")
-        return "\n\n---\n\n".join(parts)
+    retriever = build_retriever(vectorstore)
 
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),
@@ -185,16 +543,8 @@ def build_chain_with_sources(vectorstore):
     from langchain_core.runnables import RunnablePassthrough, RunnableParallel
     from langchain_core.output_parsers import StrOutputParser
 
-    llm       = get_llm()
-    retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
-
-    def format_docs(docs) -> str:
-        parts = []
-        for i, doc in enumerate(docs, 1):
-            meta  = doc.metadata
-            label = f"[{i}] {meta.get('filename', '')} 第{meta.get('page', 0)+1}页"
-            parts.append(f"{label}\n{doc.page_content}")
-        return "\n\n---\n\n".join(parts)
+    llm = get_llm()
+    retriever = build_retriever(vectorstore)
 
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),

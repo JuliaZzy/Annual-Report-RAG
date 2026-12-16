@@ -20,7 +20,7 @@
 - **真实数据、真实噪声**：数据来自巨潮资讯网（证监会指定披露平台），5 家公司 × 3 年 = 15 份年报 PDF（约 85 MB），包含扫描件、嵌套财务表格、页眉页脚等真实工程挑战。
 - **两套实现对照**：
   - **原生版**（`src/`）—— 企业级生产参考，手动控制每个环节，**向量检索 + BM25 + RRF 融合 + CrossEncoder 重排**，约 700 行。
-  - **LangChain 版**（`src_langchain/`）—— 框架快速原型参考，基于 LCEL 组装链路，本地 BGE 离线 embedding，约 200 行。
+  - **LangChain 版**（`src_langchain/`）—— 同一套语料上的框架实现。LCEL 串联「公司/年份路由 → FAISS + BM25 混合召回 → RRF → bge-reranker」，用来和原生版对照，也单独做了优化前后的 RAGAS 对比。
 - **混合检索**：向量语义检索 + BM25 关键词检索，用 RRF（Reciprocal Rank Fusion）融合，互补语义理解与精确数字/代码匹配的盲区。
 - **可评估、可消融**：内置 20 道标准测试题（含"应拒绝"幻觉控制题），RAGAS 四项指标自动评估，支持「分块策略 × 检索方式」9 种组合的消融实验。
 - **一键服务化**：FastAPI HTTP 服务 + 教学可视化 Web 页面。
@@ -146,16 +146,23 @@ curl -X POST http://localhost:8000/query \
 python evaluation/evaluate.py --pipeline both   # 原生版 vs LangChain 版对比
 ```
 
-最近一次评估结果（`evaluation/results/`）：
+LangChain 版在同一套裁判（DashScope `qwen-plus`）下做了检索优化前后对比，题集仍是这 20 题。优化前是单路向量 top-4；优化后是公司/年份路由 + BM25/向量 RRF + `bge-reranker-base`。
 
-| 指标 | 原生版 | LangChain 版 |
-|------|:------:|:------------:|
-| Faithfulness（忠实度） | **0.809** | 0.601 |
-| Answer Relevancy（答案相关性） | 0.549 | **0.634** |
-| Context Precision（上下文精确率） | **0.260** | 0.231 |
-| Context Recall（上下文召回率） | **0.378** | 0.250 |
+| 指标 | 优化前 | 优化后 |
+|------|:------:|:------:|
+| Faithfulness（忠实度） | 0.606 | **0.657** |
+| Answer Relevancy（答案相关性） | 0.514 | **0.820** |
+| Context Precision（上下文精确率） | 0.106 | **0.479** |
+| Context Recall（上下文召回率） | 0.245 | **0.539** |
 
-> 原生版凭借混合检索 + 重排在忠实度与召回上更优；指标绝对值偏低主要受财报表格解析噪声与评测题难度影响。
+事实题、精确数字题、跨文档比较题的拒答率从 40% / 40% / 75% 降到 0。股价、个人财富、未披露的未来分红计划仍然拒绝回答。
+
+结果文件：
+
+- 优化前：`evaluation/results/langchain_20261211_191321.json`
+- 优化后：`evaluation/results/langchain_20261211_204607.json`
+
+> 财报表格被按页切开后，本年列和上年列会落在同一段里，精确数字题仍会偶尔取错列。上下文精确率不到 0.5，主要是因为送进模型的 4–6 个片段里仍有页眉、附注和关联交易噪声。
 
 消融实验（分块策略 × 检索方式，`Hit Rate` / `MRR`，不依赖 LLM）：
 

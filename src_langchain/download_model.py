@@ -54,7 +54,6 @@ def download():
         path = snapshot_download(
             repo_id=MODEL_NAME,
             local_dir=str(LOCAL_DIR),
-            local_dir_use_symlinks=False,   # 真实文件，不用软链接
             ignore_patterns=["*.msgpack", "flax_model*", "tf_model*", "rust_model*"],  # 只要 PyTorch 格式
         )
         print(f"\n下载完成！模型路径: {path}")

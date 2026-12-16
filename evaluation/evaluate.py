@@ -27,6 +27,7 @@ RAGAS 自动化评估脚本
 import os
 import sys
 import json
+import time
 import argparse
 import logging
 from pathlib import Path
@@ -39,10 +40,25 @@ EVAL_DIR   = Path(__file__).parent
 RESULT_DIR = EVAL_DIR / "results"
 RESULT_DIR.mkdir(exist_ok=True)
 
-DEEPSEEK_URL = "https://api.deepseek.com"
 DASHSCOPE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-LLM_MODEL     = "deepseek-v4-flash"
+LLM_MODEL     = "qwen-plus"
 EMBED_MODEL   = "text-embedding-v3"
+
+
+def load_project_env() -> None:
+    """读取项目根目录 .env。已存在的环境变量优先，不覆盖。"""
+    env_path = BASE_DIR / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_project_env()
 
 
 # ── 加载评测题集 ──────────────────────────────────────────────────────────────
@@ -55,6 +71,50 @@ def load_questions(question_ids: list[int] = None) -> list[dict]:
     if question_ids:
         questions = [q for q in questions if q["id"] in question_ids]
     return questions
+
+
+def _zero_usage() -> dict:
+    return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+
+def _sum_usage(items: list[dict]) -> dict:
+    total = _zero_usage()
+    for item in items:
+        for key in total:
+            total[key] += int(item.get(key) or 0)
+    return total
+
+
+def _from_usage_metadata(usage_metadata: dict) -> dict:
+    """LangChain 的 usage_metadata 按模型名分组，这里收成 prompt/completion/total。"""
+    total = _zero_usage()
+    for meta in usage_metadata.values():
+        total["prompt_tokens"] += int(meta.get("input_tokens") or 0)
+        total["completion_tokens"] += int(meta.get("output_tokens") or 0)
+        total["total_tokens"] += int(meta.get("total_tokens") or 0)
+    if total["total_tokens"] == 0:
+        total["total_tokens"] = total["prompt_tokens"] + total["completion_tokens"]
+    return total
+
+
+def _result_row(question: dict, answer: str, contexts: list, usage: dict, latency: float, retrieval_seconds: float = None, answer_seconds: float = None) -> dict:
+    row = {
+        "question":      question["question"],
+        "answer":        answer,
+        "contexts":      contexts,
+        "ground_truth":  question["ground_truth"],
+        "question_id":   question["id"],
+        "question_type": question["type"],
+        "latency_seconds": round(latency, 3),
+        "prompt_tokens": usage["prompt_tokens"],
+        "completion_tokens": usage["completion_tokens"],
+        "total_tokens": usage["total_tokens"],
+    }
+    if retrieval_seconds is not None:
+        row["retrieval_seconds"] = round(retrieval_seconds, 3)
+    if answer_seconds is not None:
+        row["answer_seconds"] = round(answer_seconds, 3)
+    return row
 
 
 # ── 原生版 RAG 调用 ──────────────────────────────────────────────────────────
@@ -73,26 +133,22 @@ def run_native_rag(questions: list[dict]) -> list[dict]:
     results = []
     for q in questions:
         logger.info(f"[{q['id']:02d}] {q['question'][:40]}...")
+        started = time.perf_counter()
         try:
             result = pipeline.query(q["question"], verbose=False)
-            results.append({
-                "question":     q["question"],
-                "answer":       result["answer"],
-                "contexts":     [r["content"] for r in result["retrieved"]],
-                "ground_truth": q["ground_truth"],
-                "question_id":  q["id"],
-                "question_type":q["type"],
-            })
+            latency = time.perf_counter() - started
+            results.append(_result_row(
+                q,
+                result["answer"],
+                [r["content"] for r in result["retrieved"]],
+                result.get("usage") or _zero_usage(),
+                latency,
+            ))
         except Exception as e:
             logger.error(f"  题目 {q['id']} 失败: {e}")
-            results.append({
-                "question":     q["question"],
-                "answer":       f"ERROR: {e}",
-                "contexts":     [],
-                "ground_truth": q["ground_truth"],
-                "question_id":  q["id"],
-                "question_type":q["type"],
-            })
+            results.append(_result_row(
+                q, f"ERROR: {e}", [], _zero_usage(), time.perf_counter() - started,
+            ))
 
     return results
 
@@ -119,32 +175,34 @@ def run_langchain_rag(questions: list[dict]) -> list[dict]:
     vectorstore = module.get_vectorstore(embeddings)
     chain, retriever = module.build_chain(vectorstore)
 
+    from langchain_core.callbacks import get_usage_metadata_callback
+
     results = []
     for q in questions:
         logger.info(f"[{q['id']:02d}] {q['question'][:40]}...")
+        started = time.perf_counter()
         try:
-            # 单独做检索，收集 contexts
+            # 单独做检索，收集 contexts。chain.invoke 内部还会再检索一次。
             retrieved_docs = retriever.invoke(q["question"])
-            contexts       = [doc.page_content for doc in retrieved_docs]
-            answer         = chain.invoke(q["question"])
-            results.append({
-                "question":     q["question"],
-                "answer":       answer,
-                "contexts":     contexts,
-                "ground_truth": q["ground_truth"],
-                "question_id":  q["id"],
-                "question_type":q["type"],
-            })
+            retrieved_at = time.perf_counter()
+            contexts = [doc.page_content for doc in retrieved_docs]
+            with get_usage_metadata_callback() as cb:
+                answer = chain.invoke(q["question"])
+            finished = time.perf_counter()
+            results.append(_result_row(
+                q,
+                answer,
+                contexts,
+                _from_usage_metadata(cb.usage_metadata),
+                finished - started,
+                retrieval_seconds=retrieved_at - started,
+                answer_seconds=finished - retrieved_at,
+            ))
         except Exception as e:
             logger.error(f"  题目 {q['id']} 失败: {e}")
-            results.append({
-                "question":     q["question"],
-                "answer":       f"ERROR: {e}",
-                "contexts":     [],
-                "ground_truth": q["ground_truth"],
-                "question_id":  q["id"],
-                "question_type":q["type"],
-            })
+            results.append(_result_row(
+                q, f"ERROR: {e}", [], _zero_usage(), time.perf_counter() - started,
+            ))
 
     return results
 
@@ -170,15 +228,25 @@ def run_ragas_eval(results: list[dict], pipeline_name: str) -> dict:
     from langchain_openai import ChatOpenAI, OpenAIEmbeddings
     from datasets import Dataset
 
-    logger.info(f"开始 RAGAS 评估（{pipeline_name}）...")
+    from langchain_core.callbacks import UsageMetadataCallbackHandler
 
-    # 配置 RAGAS 使用 DashScope
-    ragas_llm = LangchainLLMWrapper(ChatOpenAI(
-        model=LLM_MODEL,
-        openai_api_key=os.getenv("DEEPSEEK_API_KEY"),
-        openai_api_base=DEEPSEEK_URL,
-        temperature=0,
-    ))
+    logger.info(f"开始 RAGAS 评估（{pipeline_name}）...")
+    ragas_started = time.perf_counter()
+    # 挂在模型上，而不是用 contextvar。RAGAS 在线程池里调用，contextvar 传不进去。
+    ragas_usage_cb = UsageMetadataCallbackHandler()
+
+    # 裁判模型和 embedding 都走 DashScope，和项目里配置的 key 一致
+    # DashScope 忽略请求里的 n=3，一次只回一条。bypass_n 让 RAGAS 改成发 3 次独立请求。
+    ragas_llm = LangchainLLMWrapper(
+        ChatOpenAI(
+            model=LLM_MODEL,
+            openai_api_key=os.getenv("DASHSCOPE_API_KEY"),
+            openai_api_base=DASHSCOPE_URL,
+            temperature=0,
+            callbacks=[ragas_usage_cb],
+        ),
+        bypass_n=True,
+    )
     ragas_embeddings = LangchainEmbeddingsWrapper(OpenAIEmbeddings(
         model=EMBED_MODEL,
         openai_api_key=os.getenv("DASHSCOPE_API_KEY"),
@@ -211,6 +279,8 @@ def run_ragas_eval(results: list[dict], pipeline_name: str) -> dict:
         dataset,
         metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
     )
+    ragas_usage = _from_usage_metadata(ragas_usage_cb.usage_metadata)
+    ragas_usage["latency_seconds"] = round(time.perf_counter() - ragas_started, 3)
 
     # ragas 0.4.x 的 evaluate 返回 EvaluationResult，
     # score[metric] 是「每题一个分」的 list，需要取均值才是整体指标
@@ -238,6 +308,7 @@ def run_ragas_eval(results: list[dict], pipeline_name: str) -> dict:
         "answer_relevancy":   answer_relevancy_v,
         "context_precision":  context_precision_v,
         "context_recall":     context_recall_v,
+        "usage":              ragas_usage,
     }
 
 
@@ -271,10 +342,18 @@ def save_results(raw_results: list[dict], scores: dict, pipeline_name: str):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path  = RESULT_DIR / f"{pipeline_name}_{timestamp}.json"
 
+    rag_usage = _sum_usage(raw_results)
+    rag_usage["latency_seconds"] = round(sum(r.get("latency_seconds") or 0 for r in raw_results), 3)
+    ragas_usage = (scores or {}).get("usage") or {**_zero_usage(), "latency_seconds": None}
+
     output = {
         "pipeline":    pipeline_name,
         "timestamp":   timestamp,
         "scores":      scores,
+        "usage": {
+            "rag": rag_usage,
+            "ragas": ragas_usage,
+        },
         "raw_results": raw_results,
     }
     with open(out_path, "w", encoding="utf-8") as f:
@@ -288,6 +367,8 @@ def save_results(raw_results: list[dict], scores: dict, pipeline_name: str):
         "question": r["question"][:30] + "...",
         "answer_len": len(r["answer"]),
         "context_count": len(r["contexts"]),
+        "latency_seconds": r.get("latency_seconds"),
+        "total_tokens": r.get("total_tokens"),
     } for r in raw_results])
     csv_path = RESULT_DIR / f"{pipeline_name}_{timestamp}.csv"
     df.to_csv(csv_path, index=False, encoding="utf-8-sig")
@@ -338,14 +419,14 @@ def main():
         analyze_by_type(native_results)
         if not args.skip_ragas:
             native_scores = run_ragas_eval(native_results, "native")
-            save_results(native_results, native_scores, "native")
+        save_results(native_results, native_scores, "native")
 
     if args.pipeline in ("langchain", "both"):
         lc_results = run_langchain_rag(questions)
         analyze_by_type(lc_results)
         if not args.skip_ragas:
             lc_scores = run_ragas_eval(lc_results, "langchain")
-            save_results(lc_results, lc_scores, "langchain")
+        save_results(lc_results, lc_scores, "langchain")
 
     if args.pipeline == "both" and native_scores and lc_scores:
         print_comparison(native_scores, lc_scores)
