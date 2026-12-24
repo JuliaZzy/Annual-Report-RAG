@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>年报 RAG 问答 · 教学演示</title>
+<title>年报 RAG 问答 · LangChain 教学演示</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -16,7 +16,6 @@ body {
   font-size: 14px;
 }
 
-/* ── 顶部导航 ─────────────────────────────────────────── */
 header {
   background: #0f172a;
   color: white;
@@ -40,10 +39,8 @@ header .sub {
 header .sub a { color: #60a5fa; text-decoration: none; }
 header .sub a:hover { text-decoration: underline; }
 
-/* ── 布局 ──────────────────────────────────────────────── */
 .container { max-width: 900px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
 
-/* ── 输入卡片 ─────────────────────────────────────────── */
 .input-card {
   background: white;
   border-radius: 12px;
@@ -97,7 +94,6 @@ textarea#question:focus { border-color: #3b82f6; }
 .btn-submit:active { transform: scale(.97); }
 .btn-submit:disabled { background: #93c5fd; cursor: not-allowed; }
 
-/* 示例问题 */
 .examples { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.8rem; align-items: center; }
 .examples-label { font-size: 0.75rem; color: #94a3b8; }
 .eg {
@@ -112,7 +108,6 @@ textarea#question:focus { border-color: #3b82f6; }
 }
 .eg:hover { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }
 
-/* ── 提示 / 加载 / 错误 ───────────────────────────────── */
 .hint {
   text-align: center;
   padding: 3rem 1rem;
@@ -150,7 +145,6 @@ textarea#question:focus { border-color: #3b82f6; }
 
 .hidden { display: none !important; }
 
-/* ── Pipeline 流水线 ─────────────────────────────────── */
 .pipeline { display: flex; flex-direction: column; gap: 0; }
 
 .arrow {
@@ -161,7 +155,6 @@ textarea#question:focus { border-color: #3b82f6; }
   margin: 0.1rem 0;
 }
 
-/* ── 步骤卡片通用 ────────────────────────────────────── */
 .step {
   border-radius: 10px;
   overflow: hidden;
@@ -196,33 +189,34 @@ textarea#question:focus { border-color: #3b82f6; }
 .step-bd { padding: 0.6rem 0.9rem 0.8rem; background: white; }
 .step.collapsed .step-bd { display: none; }
 
-/* ── 步骤主题色 ─────────────────────────────────────── */
-/* ① 向量 · 蓝 */
+.s-route { border: 1px solid #cbd5e1; }
+.s-route .step-hd { background: #f8fafc; color: #334155; }
+.s-route .step-num { background: #475569; color: white; }
+
 .s-vec { border: 1px solid #bfdbfe; }
 .s-vec .step-hd { background: #eff6ff; color: #1e40af; }
 .s-vec .step-num { background: #2563eb; color: white; }
 
-/* ② BM25 · 绿 */
 .s-bm25 { border: 1px solid #a7f3d0; }
 .s-bm25 .step-hd { background: #ecfdf5; color: #065f46; }
 .s-bm25 .step-num { background: #059669; color: white; }
 
-/* ③ RRF · 琥珀 */
 .s-rrf { border: 1px solid #fcd34d; }
 .s-rrf .step-hd { background: #fffbeb; color: #78350f; }
 .s-rrf .step-num { background: #d97706; color: white; }
 
-/* ④ 上下文 · 紫 */
+.s-rerank { border: 1px solid #fdba74; }
+.s-rerank .step-hd { background: #fff7ed; color: #9a3412; }
+.s-rerank .step-num { background: #ea580c; color: white; }
+
 .s-ctx { border: 1px solid #c4b5fd; }
 .s-ctx .step-hd { background: #f5f3ff; color: #4c1d95; }
 .s-ctx .step-num { background: #7c3aed; color: white; }
 
-/* ⑤ 答案 · 靛蓝 */
 .s-ans { border: 1px solid #99f6e4; }
 .s-ans .step-hd { background: #f0fdfa; color: #134e4a; }
 .s-ans .step-num { background: #0d9488; color: white; }
 
-/* ── Chunk 卡片 ─────────────────────────────────────── */
 .chunk {
   border: 1px solid #f1f5f9;
   border-radius: 7px;
@@ -259,7 +253,6 @@ textarea#question:focus { border-color: #3b82f6; }
 .chunk.open .chunk-bd { display: block; }
 .chunk.open .caret { transform: rotate(90deg); }
 
-/* 徽章 */
 .badge {
   flex-shrink: 0;
   font-size: 0.68rem;
@@ -268,14 +261,17 @@ textarea#question:focus { border-color: #3b82f6; }
   border-radius: 4px;
   white-space: nowrap;
 }
+.b-rank-route { background: #e2e8f0; color: #334155; }
 .b-rank-vec  { background: #dbeafe; color: #1d4ed8; }
 .b-rank-bm25 { background: #d1fae5; color: #065f46; }
 .b-rank-rrf  { background: #fef3c7; color: #92400e; }
+.b-rank-rerank { background: #ffedd5; color: #9a3412; }
 .b-rank-ctx  { background: #ede9fe; color: #5b21b6; }
 .b-score     { background: #f1f5f9; color: #475569; font-family: "Consolas","SF Mono",monospace; }
 .b-src-vec   { background: #dbeafe; color: #1e40af; }
 .b-src-bm25  { background: #d1fae5; color: #065f46; }
 .b-only      { background: #fef9c3; color: #713f12; }
+.b-lex       { background: #fce7f3; color: #9d174d; }
 
 .chunk-src {
   font-size: 0.77rem;
@@ -288,7 +284,18 @@ textarea#question:focus { border-color: #3b82f6; }
 }
 .caret { font-size: 0.6rem; color: #94a3b8; flex-shrink: 0; transition: transform .18s; }
 
-/* ── 答案 ───────────────────────────────────────────── */
+.route-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.route-item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.7rem;
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+  border-radius: 7px;
+  font-size: 0.82rem;
+}
+
 .answer-text {
   font-size: 0.975rem;
   line-height: 1.9;
@@ -300,16 +307,6 @@ textarea#question:focus { border-color: #3b82f6; }
 .cits { border-top: 1px solid #ccfbf1; padding-top: 0.6rem; margin-top: 0.2rem; }
 .cits-title { font-size: 0.72rem; color: #64748b; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 0.35rem; }
 .cit-item { font-size: 0.78rem; color: #0f766e; padding: 0.15rem 0; }
-
-/* 折叠提示 */
-.toggle-hint {
-  text-align: center;
-  font-size: 0.72rem;
-  color: #94a3b8;
-  margin-top: 0.4rem;
-  cursor: pointer;
-}
-.toggle-hint:hover { color: #64748b; }
 </style>
 </head>
 
@@ -318,14 +315,13 @@ textarea#question:focus { border-color: #3b82f6; }
 <header>
   <h1>📊 年报 RAG 问答系统</h1>
   <div class="sub">
-    <span>教学演示 · 可视化检索与生成的每一步</span>
+    <span>LangChain 版 · 可视化检索与生成的每一步</span>
     <a href="/docs" target="_blank">API 文档 ↗</a>
   </div>
 </header>
 
 <div class="container">
 
-  <!-- 输入区域 -->
   <div class="input-card">
     <h2>输入问题</h2>
     <textarea id="question" placeholder="用自然语言提问，例如：贵州茅台2023年营业收入是多少？（Ctrl+Enter 发送）"></textarea>
@@ -348,29 +344,26 @@ textarea#question:focus { border-color: #3b82f6; }
     </div>
   </div>
 
-  <!-- 状态区域 -->
   <div id="hint" class="hint">
     <p>🔍</p>
     <p>输入问题后，页面会展示 RAG 流水线的每一步中间结果</p>
-    <p style="margin-top:.4rem;font-size:.78rem">向量检索 → BM25检索 → RRF融合 → 上下文 → LLM生成</p>
+    <p style="margin-top:.4rem;font-size:.78rem">路由 → 向量检索 → BM25检索 → RRF融合 → 重排 → 上下文 → LLM生成</p>
   </div>
 
   <div id="loading" class="loading hidden">
     <div class="spinner"></div>
-    <span>正在检索与生成，通常需要 3～8 秒……</span>
+    <span>正在检索与生成。首次提问会构建 BM25 并加载重排模型，可能需要更久……</span>
   </div>
 
   <div id="error" class="error-box hidden"></div>
 
-  <!-- 流水线可视化 -->
   <div id="pipeline" class="pipeline hidden">
 
-    <!-- ① 向量检索 -->
-    <div class="step s-vec" id="s1">
+    <div class="step s-route" id="s1">
       <div class="step-hd" onclick="toggleStep('s1')">
         <span class="step-num">①</span>
-        <span class="step-name">向量检索</span>
-        <span class="step-tech">text-embedding-v3 → FAISS IndexFlatIP（余弦相似度）</span>
+        <span class="step-name">查询路由</span>
+        <span class="step-tech">从问题解析公司 / 年份，比较题按目标分别召回</span>
         <span class="step-stat" id="stat1"></span>
         <span class="collapse-icon">▼</span>
       </div>
@@ -379,12 +372,11 @@ textarea#question:focus { border-color: #3b82f6; }
 
     <div class="arrow">↓</div>
 
-    <!-- ② BM25 -->
-    <div class="step s-bm25" id="s2">
+    <div class="step s-vec" id="s2">
       <div class="step-hd" onclick="toggleStep('s2')">
         <span class="step-num">②</span>
-        <span class="step-name">BM25 关键词检索</span>
-        <span class="step-tech">jieba 分词 → BM25Okapi 打分</span>
+        <span class="step-name">向量检索</span>
+        <span class="step-tech">bge-small-zh-v1.5 → FAISS（按目标过滤）</span>
         <span class="step-stat" id="stat2"></span>
         <span class="collapse-icon">▼</span>
       </div>
@@ -393,12 +385,11 @@ textarea#question:focus { border-color: #3b82f6; }
 
     <div class="arrow">↓</div>
 
-    <!-- ③ RRF -->
-    <div class="step s-rrf" id="s3">
+    <div class="step s-bm25" id="s3">
       <div class="step-hd" onclick="toggleStep('s3')">
         <span class="step-num">③</span>
-        <span class="step-name">RRF 融合排名</span>
-        <span class="step-tech">score(d) = Σ 1 / (60 + rankᵢ(d))，两路互补</span>
+        <span class="step-name">BM25 关键词检索</span>
+        <span class="step-tech">jieba 分词 → BM25Okapi 打分</span>
         <span class="step-stat" id="stat3"></span>
         <span class="collapse-icon">▼</span>
       </div>
@@ -407,12 +398,11 @@ textarea#question:focus { border-color: #3b82f6; }
 
     <div class="arrow">↓</div>
 
-    <!-- ④ 上下文 -->
-    <div class="step s-ctx" id="s4">
+    <div class="step s-rrf" id="s4">
       <div class="step-hd" onclick="toggleStep('s4')">
         <span class="step-num">④</span>
-        <span class="step-name">输入 LLM 的上下文</span>
-        <span class="step-tech">Top-4 chunks 拼接为 Prompt · 以下内容均原文可见</span>
+        <span class="step-name">RRF 融合排名</span>
+        <span class="step-tech">score(d) = Σ 1 / (60 + rankᵢ(d))，指标词命中优先</span>
         <span class="step-stat" id="stat4"></span>
         <span class="collapse-icon">▼</span>
       </div>
@@ -421,23 +411,47 @@ textarea#question:focus { border-color: #3b82f6; }
 
     <div class="arrow">↓</div>
 
-    <!-- ⑤ 答案 -->
-    <div class="step s-ans" id="s5">
+    <div class="step s-rerank" id="s5">
       <div class="step-hd" onclick="toggleStep('s5')">
         <span class="step-num">⑤</span>
-        <span class="step-name">LLM 生成答案</span>
-        <span class="step-tech">DashScope qwen-plus · temperature=0.1</span>
+        <span class="step-name">CrossEncoder 重排</span>
+        <span class="step-tech">bge-reranker-base · 再按本期列偏好调整</span>
+        <span class="step-stat" id="stat5"></span>
         <span class="collapse-icon">▼</span>
       </div>
       <div class="step-bd" id="bd5"></div>
     </div>
 
-  </div><!-- /pipeline -->
+    <div class="arrow">↓</div>
 
-</div><!-- /container -->
+    <div class="step s-ctx" id="s6">
+      <div class="step-hd" onclick="toggleStep('s6')">
+        <span class="step-num">⑥</span>
+        <span class="step-name">输入 LLM 的上下文</span>
+        <span class="step-tech">按目标配额选取片段 · 以下内容均原文可见</span>
+        <span class="step-stat" id="stat6"></span>
+        <span class="collapse-icon">▼</span>
+      </div>
+      <div class="step-bd" id="bd6"></div>
+    </div>
+
+    <div class="arrow">↓</div>
+
+    <div class="step s-ans" id="s7">
+      <div class="step-hd" onclick="toggleStep('s7')">
+        <span class="step-num">⑦</span>
+        <span class="step-name">LLM 生成答案</span>
+        <span class="step-tech">DashScope qwen-plus · temperature=0.1</span>
+        <span class="collapse-icon">▼</span>
+      </div>
+      <div class="step-bd" id="bd7"></div>
+    </div>
+
+  </div>
+
+</div>
 
 <script>
-// ── 工具函数 ──────────────────────────────────────────
 function esc(s) {
   return String(s)
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -453,12 +467,10 @@ function toggleChunk(el) {
   el.closest('.chunk').classList.toggle('open');
 }
 
-// Ctrl+Enter 提交
 document.getElementById('question').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
 });
 
-// ── 构建 chunk 卡片 ────────────────────────────────────
 function chunkCard(badgesHtml, src, contentText, openByDefault=false) {
   const id = 'c' + Math.random().toString(36).slice(2,8);
   return `
@@ -472,35 +484,49 @@ function chunkCard(badgesHtml, src, contentText, openByDefault=false) {
     </div>`;
 }
 
-// ── 渲染各步骤 ────────────────────────────────────────
+function renderRoute(items) {
+  document.getElementById('stat1').textContent = `${items.length} 个检索目标`;
+  const html = items.map((d, i) => {
+    const company = d.company_name || '未限定公司';
+    const code = d.stock_code || '—';
+    const year = d.year ? `${d.year}年` : '未限定年份';
+    return `<div class="route-item">
+      <span class="badge b-rank-route">#${i+1}</span>
+      <span>${esc(company)} · ${esc(code)} · ${esc(year)}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('bd1').innerHTML = `<div class="route-list">${html || empty()}</div>`;
+}
+
 function renderVec(items) {
-  document.getElementById('stat1').textContent = `Top ${items.length} · 按余弦相似度排序`;
+  document.getElementById('stat2').textContent = `${items.length} 条 · 分数越低越相近`;
   const html = items.map(d => {
     const badges = `
       <span class="badge b-rank-vec">#${d.rank}</span>
-      <span class="badge b-score">cos=${d.vec_score.toFixed(3)}</span>`;
+      <span class="badge b-score">dist=${d.vec_score.toFixed(3)}</span>`;
     return chunkCard(badges, d.source, d.content_preview);
   }).join('');
-  document.getElementById('bd1').innerHTML = html || empty();
+  document.getElementById('bd2').innerHTML = html || empty();
 }
 
 function renderBM25(items) {
-  document.getElementById('stat2').textContent = `Top ${items.length} · 按 BM25 分数排序`;
+  document.getElementById('stat3').textContent = `${items.length} 条 · 按 BM25 分数排序`;
   const html = items.map(d => {
     const badges = `
       <span class="badge b-rank-bm25">#${d.rank}</span>
       <span class="badge b-score">BM25=${d.bm25_score.toFixed(2)}</span>`;
     return chunkCard(badges, d.source, d.content_preview);
   }).join('');
-  document.getElementById('bd2').innerHTML = html || empty();
+  document.getElementById('bd3').innerHTML = html || empty();
 }
 
 function renderRRF(items) {
-  document.getElementById('stat3').textContent = `融合后 Top ${items.length}`;
+  document.getElementById('stat4').textContent = `融合后 ${items.length} 条`;
   const html = items.map(d => {
     let srcBadges = '';
     if (d.vec_rank  != null) srcBadges += `<span class="badge b-src-vec">向量#${d.vec_rank}</span>`;
     if (d.bm25_rank != null) srcBadges += `<span class="badge b-src-bm25">BM25#${d.bm25_rank}</span>`;
+    if (d.lexical)           srcBadges += `<span class="badge b-lex">指标词</span>`;
     if (!srcBadges)          srcBadges  = `<span class="badge b-only">单路</span>`;
     const badges = `
       <span class="badge b-rank-rrf">#${d.rank}</span>
@@ -508,24 +534,35 @@ function renderRRF(items) {
       ${srcBadges}`;
     return chunkCard(badges, d.source, d.content_preview);
   }).join('');
-  document.getElementById('bd3').innerHTML = html;
+  document.getElementById('bd4').innerHTML = html || empty();
+}
+
+function renderRerank(items) {
+  document.getElementById('stat5').textContent = `重排后展示 ${items.length} 条`;
+  const html = items.map(d => {
+    const badges = `
+      <span class="badge b-rank-rerank">#${d.rank}</span>
+      <span class="badge b-score">rerank=${d.rerank_score.toFixed(3)}</span>`;
+    return chunkCard(badges, d.source, d.content_preview);
+  }).join('');
+  document.getElementById('bd5').innerHTML = html || empty();
 }
 
 function renderCtx(items) {
-  document.getElementById('stat4').textContent = `${items.length} 个 chunk → LLM`;
+  document.getElementById('stat6').textContent = `${items.length} 个 chunk → LLM`;
   const html = items.map(d => {
     const badges = `<span class="badge b-rank-ctx">[${d.index}]</span>`;
-    return chunkCard(badges, d.source, d.content, true);  // 默认展开
+    return chunkCard(badges, d.source, d.content, true);
   }).join('');
-  document.getElementById('bd4').innerHTML = html;
+  document.getElementById('bd6').innerHTML = html || empty();
 }
 
 function renderAnswer(answer, cits) {
   const citHtml = cits.length
-    ? cits.map(c => `<div class="cit-item">${esc(c.source)}</div>`).join('')
+    ? cits.map(c => `<div class="cit-item">[${c.index}] ${esc(c.source)}</div>`).join('')
     : '<span style="color:#94a3b8;font-size:.78rem">无引用</span>';
 
-  document.getElementById('bd5').innerHTML = `
+  document.getElementById('bd7').innerHTML = `
     <div class="answer-text">${esc(answer)}</div>
     <div class="cits">
       <div class="cits-title">来源引用</div>
@@ -537,7 +574,6 @@ function empty() {
   return '<p style="color:#94a3b8;font-size:.82rem;padding:.2rem 0">无结果</p>';
 }
 
-// ── 主流程 ────────────────────────────────────────────
 async function submit() {
   const question = document.getElementById('question').value.trim();
   if (!question) return;
@@ -545,7 +581,6 @@ async function submit() {
   const stock = document.getElementById('stock').value.trim() || null;
   const year  = document.getElementById('year').value.trim()  || null;
 
-  // 切换 UI 状态
   document.getElementById('btn').disabled = true;
   document.getElementById('hint').classList.add('hidden');
   document.getElementById('error').classList.add('hidden');
@@ -566,14 +601,15 @@ async function submit() {
 
     const data = await resp.json();
 
+    renderRoute(data.route_targets);
     renderVec(data.vec_results);
     renderBM25(data.bm25_results);
     renderRRF(data.rrf_results);
+    renderRerank(data.rerank_results);
     renderCtx(data.context_chunks);
     renderAnswer(data.answer, data.citations);
 
-    // 恢复所有步骤展开状态
-    ['s1','s2','s3','s4','s5'].forEach(id =>
+    ['s1','s2','s3','s4','s5','s6','s7'].forEach(id =>
       document.getElementById(id).classList.remove('collapsed')
     );
 

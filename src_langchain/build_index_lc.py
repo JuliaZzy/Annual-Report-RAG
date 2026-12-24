@@ -1,20 +1,5 @@
-"""
-向量索引构建脚本（LangChain 版）
-
-与原生版（src/build_index.py）的对比：
-  原生版：pdfplumber 抽表 + 语义分块，自己写 embedding 和 FAISS
-  本版本：DeepDOC 做版面和表格（见 pdf_parser/），
-         LangChain 负责正文切块、embedding、FAISS
-
-Embedding：本地 BAAI/bge-small-zh-v1.5
-  需要先运行: python src_langchain/download_model.py
-
-向量库：LangChain FAISS 封装
-  保存路径：vectorstore/faiss_lc/
-
-PDF 解析代码在 src_langchain/pdf_parser/，模型在 models/deepdoc/。
-"""
-
+"""从 table_parser 结果或原 DeepDOC 解析器构建 LangChain 索引。"""
+import argparse
 import logging
 import re
 from pathlib import Path
@@ -24,12 +9,14 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR        = Path(__file__).parent.parent
 RAW_DIR         = BASE_DIR / "data" / "raw_pdf"
+TABLE_DIR = BASE_DIR / "data" / "parsed_tables_v6"
+TABLE_INDEX = BASE_DIR / "vectorstore" / "faiss_lc_v6"
 VECTORSTORE_DIR = BASE_DIR / "vectorstore" / "faiss_lc"
 MODELS_DIR      = BASE_DIR / "models"
 BGE_MODEL_PATH  = MODELS_DIR / "bge-small-zh-v1.5"
 
 
-# ── 1. 加载 PDF（DeepDOC）────────────────────────────────────────────────────
+# ── 1. 加载 PDF────────────────────────────────────────────────────
 
 _YEAR_RE = re.compile(r"20\d{2}")
 _CODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
@@ -83,22 +70,29 @@ def report_identity(pdf_path: Path) -> tuple[str, str, str]:
     return stock_code, year, company_name
 
 
-def load_documents():
-    """
-    DeepDOC 每份年报输出若干 Document。
-    表格块 metadata["block_type"] == "table"，正文是 "text"。
-    page 从 0 计。股票代码、公司、年份从文件名识别后写入 metadata。
-    """
-    from pdf_parser import parse_pdf
+def choose_parser(parser, parsed_dir):
+    if parser == "auto":
+        return "table" if (parsed_dir / "sources").exists() else "deepdoc"
+    return parser
+
+
+def load_documents(parser="auto", parsed_dir=TABLE_DIR):
+    parser = choose_parser(parser, parsed_dir)
+    if parser == "table":
+        from table_parser.documents import load_extraction
+    else:
+        from pdf_parser import parse_pdf
 
     pdf_files = sorted(RAW_DIR.glob("*.pdf"))
     if not pdf_files:
-        raise FileNotFoundError(f"data/raw_pdf/ 目录下没有 PDF 文件，请先运行 src/download_reports.py")
+        raise FileNotFoundError("data/raw_pdf/ 目录下没有 PDF 文件，请先运行 src_langchain/download_reports.py")
 
     all_docs = []
     for pdf_path in pdf_files:
         logger.info(f"解析: {pdf_path.name}")
-        docs = parse_pdf(pdf_path)
+        docs = load_extraction(pdf_path, parsed_dir) if parser == "table" else parse_pdf(pdf_path)
+        if not docs:
+            raise ValueError(f"{pdf_path.name} 没有可索引的有效内容")
         stock_code, year, company_name = report_identity(pdf_path)
         for doc in docs:
             doc.metadata["stock_code"] = stock_code
@@ -177,27 +171,25 @@ def get_embeddings():
 
 # ── 4. 构建并保存 FAISS 向量库 ────────────────────────────────────────────────
 
-def build_vectorstore(chunks, embeddings):
+def build_vectorstore(chunks, embeddings, output_dir=VECTORSTORE_DIR):
     """
     LangChain 的 FAISS.from_documents() 一行完成：
       - 提取每个 chunk 的文本
       - 批量计算 embedding
       - 构建 FAISS 索引
       - 绑定 metadata
-
-    对比原生版：原生版手动写了 ~50 行代码完成相同的事情。
     """
     from langchain_community.vectorstores import FAISS
 
-    VECTORSTORE_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     logger.info(f"构建向量库（{len(chunks)} 个 chunk）...")
     vectorstore = FAISS.from_documents(chunks, embeddings)
 
     # 保存到项目目录
-    vectorstore.save_local(str(VECTORSTORE_DIR))
-    logger.info(f"向量库已保存 → {VECTORSTORE_DIR}")
-    logger.info(f"  index.faiss: {(VECTORSTORE_DIR / 'index.faiss').stat().st_size // 1024} KB")
+    vectorstore.save_local(str(output_dir))
+    logger.info(f"向量库已保存 → {output_dir}")
+    logger.info(f"  index.faiss: {(output_dir / 'index.faiss').stat().st_size // 1024} KB")
     return vectorstore
 
 
@@ -205,7 +197,14 @@ def build_vectorstore(chunks, embeddings):
 
 def main():
     # 步骤 1: 加载
-    docs   = load_documents()
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--parser", choices=("auto", "table", "deepdoc"), default="auto")
+    cli.add_argument("--parsed-dir", type=Path, default=TABLE_DIR)
+    cli.add_argument("--index-dir", type=Path)
+    args = cli.parse_args()
+    parser = choose_parser(args.parser, args.parsed_dir)
+    output_dir = args.index_dir or (TABLE_INDEX if parser == "table" else VECTORSTORE_DIR)
+    docs = load_documents(parser, args.parsed_dir)
 
     # 步骤 2: 分块
     chunks = split_documents(docs)
@@ -214,11 +213,11 @@ def main():
     embeddings = get_embeddings()
 
     # 步骤 4: 建库
-    build_vectorstore(chunks, embeddings)
+    build_vectorstore(chunks, embeddings, output_dir)
 
-    print(f"\nLangChain 向量库构建完成！")
-    print(f"  路径: {VECTORSTORE_DIR}")
-    print(f"  下一步: python src_langchain/rag_chain_lc.py")
+    print("\nLangChain 向量库构建完成！")
+    print(f"  路径: {output_dir}")
+    print(f'  下一步: python src_langchain/rag_chain_lc.py --index-dir "{output_dir}"')
 
 
 if __name__ == "__main__":
