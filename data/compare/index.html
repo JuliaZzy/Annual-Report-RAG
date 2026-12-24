@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>年报解析对照</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --panel: #fffdf8;
+      --ink: #1d1a16;
+      --muted: #6b645b;
+      --line: #ddd4c6;
+      --accent: #8a3b12;
+      --flag: #9b2c2c;
+      --table: #1f4d3a;
+      --text: #1f3d5c;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+    aside { border-right: 1px solid var(--line); background: #efe8dc; overflow: auto; padding: 16px 14px 32px; }
+    h1 { font-size: 16px; margin: 0 0 6px; }
+    .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+    h2 { font-size: 12px; letter-spacing: .04em; color: var(--muted); margin: 16px 0 8px; text-transform: none; }
+    .case, .docbtn { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--panel); padding: 8px 10px; margin: 0 0 6px; cursor: pointer; }
+    .case:hover, .docbtn:hover, .case.active, .docbtn.active { border-color: var(--accent); }
+    .case strong, .docbtn strong { display: block; font-size: 13px; }
+    .case span, .docbtn span { color: var(--muted); font-size: 12px; }
+    main { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); min-width: 0; min-height: 0; height: 100%; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+    .toolbar button, .toolbar select, .toolbar input { font: inherit; padding: 4px 8px; }
+    .why { padding: 8px 14px; background: #f7efe4; border-bottom: 1px solid var(--line); color: #3d342b; }
+    .why:empty { display: none; }
+    .jumps { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 8px; background: #f7efe4; }
+    .jumps:empty { display: none; }
+    .jumps button { font: inherit; padding: 3px 8px; cursor: pointer; }
+    .jumps button.on { border-color: var(--accent); background: #fff; }
+    .split { display: grid; grid-template-columns: 1.15fr 1fr; min-height: 0; overflow: hidden; }
+    .split.three { grid-template-columns: 1fr 1fr 1fr; }
+    .pane { min-width: 0; overflow: auto; padding: 12px; }
+    .pane + .pane { border-left: 1px solid var(--line); }
+    .pane h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .pane img { width: 100%; height: auto; background: white; box-shadow: 0 0 0 1px var(--line); }
+    pre.layer { white-space: pre-wrap; word-break: break-word; background: white; border: 1px solid var(--line); padding: 10px; margin: 0; font: 12px/1.45 Consolas, "Sarasa Mono SC", monospace; }
+    .block { background: white; border: 1px solid var(--line); margin: 0 0 10px; }
+    .block header { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+    .tag { font-weight: 700; }
+    .tag.table { color: var(--table); }
+    .tag.text { color: var(--text); }
+    .flags { color: var(--flag); }
+    .block pre { margin: 0; padding: 8px; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 Consolas, "Sarasa Mono SC", monospace; }
+    .block .meta { margin: 0; padding: 6px 8px 0; color: var(--muted); font-size: 12px; }
+    .block table.grid { border-collapse: collapse; width: max-content; min-width: 100%; margin: 8px; font-size: 12px; }
+    .block table.grid td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; background: #fff; }
+    .block table.grid td.empty { background: #f7f3ec; }
+    .line.flag { background: #fde8e8; }
+    .empty { color: var(--muted); }
+    mark { background: #ffe08a; }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>解析对照原件</h1>
+    <div class="sub">左边是 PDF 页面图，右边是通用表格解析的网格和正文。页码与 PDF 阅读器一致。</div>
+    <h2>评测里出过问题的页</h2>
+    <div id="cases"></div>
+    <h2>全部年报</h2>
+    <div id="docs"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <select id="doc"></select>
+      <button id="prev" type="button">上一页</button>
+      <input id="page" type="number" min="1" value="1" style="width:72px">
+      <span id="pageinfo"></span>
+      <button id="next" type="button">下一页</button>
+      <label><input id="layer" type="checkbox"> 同时显示 PDF 文字层</label>
+      <label><input id="onlyflag" type="checkbox"> 只看带标记的行</label>
+      <input id="q" type="search" placeholder="在本页解析里查找" style="min-width:180px">
+    </div>
+    <div class="why" id="why"></div>
+    <div class="jumps" id="jumps"></div>
+    <div class="split" id="split">
+      <section class="pane">
+        <h3>原件</h3>
+        <img id="img" alt="原件页面">
+      </section>
+      <section class="pane" id="layerpane" hidden>
+        <h3>PDF 文字层（PyMuPDF 按阅读顺序抽出）</h3>
+        <pre class="layer" id="layertext"></pre>
+      </section>
+      <section class="pane">
+        <h3>解析结果（表格网格）</h3>
+        <div id="parsed"></div>
+      </section>
+    </div>
+  </main>
+  <script src="manifest.js"></script>
+  <script>
+    const state = { doc: null, page: 1, caseId: null, loaded: {} };
+    const $ = (id) => document.getElementById(id);
+
+    function flagsFor(line) {
+      const flags = [];
+      if (/\d{1,3}(?:,\d{3})+(?:\.\d+)?\s+\d/.test(line) || /\d+\.\d{2}\d+\.\d{2}/.test(line) || /\d{1,3}(?:,\d{3}){2,}\d/.test(line.replace(/\s/g, ""))) flags.push("数字粘连");
+      if (/营业成本：主营业务|营业收入 合计 营业成本|同比 （%） 营业成本/.test(line)) flags.push("列名错位");
+      if (/利息收入的已赚保费|手续费及佣金支出的退保金|提取保险责任合同准备金/.test(line)) flags.push("利润表科目粘连");
+      if (/线上直销/.test(line) && /81\.88%/.test(line) === false && /销售/.test(line)) flags.push("表题可能套错");
+      if (/^[\d,.\-%;\s]+$/.test(line) && /\d/.test(line) && line.length > 12) flags.push("裸数字行");
+      if (/来自“[^”]*(?:董事长致辞|火箭|运载)/.test(line)) flags.push("表题来自页眉或配图说明");
+      return flags;
+    }
+
+    function loadDoc(id) {
+      if (state.loaded[id]) return Promise.resolve(state.loaded[id]);
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "parsed/" + id + ".js";
+        s.onload = () => { state.loaded[id] = window.COMPARE[id]; resolve(state.loaded[id]); };
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    function currentDoc() {
+      return (window.COMPARE.docs || []).find((d) => d.id === state.doc);
+    }
+
+    function renderSidebar() {
+      $("cases").innerHTML = window.COMPARE.cases.map((c) =>
+        `<button class="case" data-case="${c.id}"><strong>${c.title}</strong><span>${c.pages.map(p => p.doc + " p" + p.page).join(" · ")}</span></button>`
+      ).join("");
+      $("docs").innerHTML = window.COMPARE.docs.map((d) =>
+        `<button class="docbtn" data-doc="${d.id}"><strong>${d.label}</strong><span>${d.pages} 页</span></button>`
+      ).join("");
+      $("doc").innerHTML = window.COMPARE.docs.map((d) => `<option value="${d.id}">${d.label}</option>`).join("");
+    }
+
+    function highlight(text, q) {
+      const esc = text.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
+      if (!q) return esc;
+      const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      return esc.replace(re, (m) => "<mark>" + m + "</mark>");
+    }
+
+    async function show() {
+      const meta = currentDoc();
+      if (!meta) return;
+      const data = await loadDoc(state.doc);
+      const max = meta.pages;
+      state.page = Math.min(Math.max(1, state.page), max);
+      $("doc").value = state.doc;
+      $("page").value = state.page;
+      $("pageinfo").textContent = "/ " + max;
+      $("img").src = "pages/" + state.doc + "/p" + String(state.page).padStart(4, "0") + ".jpg";
+      const showLayer = $("layer").checked;
+      $("layerpane").hidden = !showLayer;
+      $("split").classList.toggle("three", showLayer);
+      $("layertext").textContent = (data.layers[state.page - 1] || "").trim() || "（这一页文字层是空的）";
+
+      const q = $("q").value.trim();
+      const only = $("onlyflag").checked;
+      const blocks = data.pages[String(state.page)] || [];
+      document.querySelectorAll(".pane").forEach((pane) => { pane.scrollTop = 0; });
+      if (!data.ready) {
+        $("parsed").innerHTML = '<p class="empty">这一份年报还没有表格解析结果。</p>';
+      } else if (!blocks.length) {
+        $("parsed").innerHTML = '<p class="empty">这一页没有解析块。可能被当成空白页、封面图，或整页被丢掉了。</p>';
+      } else {
+      $("parsed").innerHTML = blocks.map((b, i) => {
+          if (b.type === "table") {
+            const hay = (b.text || "") + " " + (b.title || "");
+            if (q && !hay.toLowerCase().includes(q.toLowerCase())) return "";
+            const checks = b.checks || [];
+            if (only && !checks.length) return "";
+            const mark = checks.length ? ` <span class="flags">[${checks.join("，")}]</span>` : "";
+            const title = b.title ? `<p class="meta">${highlight(b.title, q)}</p>` : "";
+            const note = b.note ? `<p class="meta">${highlight(b.note, q)}</p>` : "";
+            const size = (b.rows || 0) + " 行 × " + (b.cols || 0) + " 列";
+            return `<article class="block"><header><span class="tag table">表格 · ${size} · 块 ${i + 1}</span>${mark}</header>${title}${note}${b.html || ""}</article>`;
+          }
+          const lines = (b.text || "").split("\n");
+          const rendered = lines.map((line) => {
+            const flags = flagsFor(line);
+            if (only && !flags.length) return "";
+            if (q && !line.toLowerCase().includes(q.toLowerCase())) return "";
+            const cls = flags.length ? "line flag" : "line";
+            const mark = flags.length ? ` <span class="flags">[${flags.join("，")}]</span>` : "";
+            return `<div class="${cls}">${highlight(line, q)}${mark}</div>`;
+          }).join("");
+          return `<article class="block"><header><span class="tag text">正文 · 块 ${i + 1}</span></header><pre>${rendered || "（本块没有匹配行）"}</pre></article>`;
+        }).join("") || '<p class="empty">这一页没有匹配的解析块。</p>';
+      }
+
+      document.querySelectorAll(".case,.docbtn").forEach((el) => el.classList.remove("active"));
+      const activeDoc = document.querySelector(`.docbtn[data-doc="${state.doc}"]`);
+      if (activeDoc) activeDoc.classList.add("active");
+      if (state.caseId) {
+        const activeCase = document.querySelector(`.case[data-case="${state.caseId}"]`);
+        if (activeCase) activeCase.classList.add("active");
+      }
+      renderJumps();
+    }
+
+    function renderJumps() {
+      const c = (window.COMPARE.cases || []).find((x) => x.id === state.caseId);
+      if (!c || c.pages.length < 2) { $("jumps").innerHTML = ""; return; }
+      $("jumps").innerHTML = c.pages.map((p) =>
+        `<button type="button" data-doc="${p.doc}" data-page="${p.page}" class="${p.doc === state.doc && p.page === state.page ? "on" : ""}">第 ${p.page} 页</button>`
+      ).join("");
+    }
+
+    function jump(doc, page, caseId, why) {
+      state.doc = doc;
+      state.page = page;
+      if (caseId !== undefined) state.caseId = caseId;
+      if (why !== undefined) $("why").textContent = why || "";
+      renderJumps();
+      show();
+    }
+
+    renderSidebar();
+    $("cases").addEventListener("click", (e) => {
+      const btn = e.target.closest(".case");
+      if (!btn) return;
+      const c = window.COMPARE.cases.find((x) => x.id === btn.dataset.case);
+      jump(c.pages[0].doc, c.pages[0].page, c.id, c.why);
+    });
+    $("jumps").addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const c = window.COMPARE.cases.find((x) => x.id === state.caseId);
+      jump(btn.dataset.doc, Number(btn.dataset.page), c ? c.id : null, c ? c.why : "");
+    });
+    $("docs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".docbtn");
+      if (!btn) return;
+      jump(btn.dataset.doc, 1, null, "");
+    });
+    $("doc").addEventListener("change", () => jump($("doc").value, 1, null, ""));
+    $("prev").addEventListener("click", () => { state.page -= 1; show(); });
+    $("next").addEventListener("click", () => { state.page += 1; show(); });
+    $("page").addEventListener("change", () => { state.page = Number($("page").value) || 1; show(); });
+    $("layer").addEventListener("change", show);
+    $("onlyflag").addEventListener("change", show);
+    $("q").addEventListener("input", show);
+    document.addEventListener("keydown", (e) => {
+      if (e.target.matches("input,select,textarea")) return;
+      if (e.key === "ArrowLeft") { state.page -= 1; show(); }
+      if (e.key === "ArrowRight") { state.page += 1; show(); }
+    });
+
+    const first = window.COMPARE.cases[0];
+    jump(first.pages[0].doc, first.pages[0].page, first.id, first.why);
+  </script>
+</body>
+</html>
