@@ -1,7 +1,6 @@
 # PDF 解析
 pdfplumber>=0.10.0
-pymupdf>=1.23.0          # 即 fitz，原生版仍用
-pytesseract>=0.3.10      # OCR，需配合 tesseract-ocr 安装
+pymupdf>=1.24.3          # 即 fitz
 Pillow>=10.0.0
 # LangChain 链路的 DeepDOC（代码在 src_langchain/pdf_parser/，权重在 models/deepdoc/）
 onnxruntime>=1.17.0
@@ -12,8 +11,8 @@ shapely>=2.0.0
 pyclipper>=1.3.0
 six>=1.16.0
 
-# Embedding（LangChain 版用本地 BGE，原生版用 DashScope API）
-sentence-transformers>=2.6.0   # LangChain 版本地 BGE + 原生版可选 Reranker
+# Embedding（本地 BGE）
+sentence-transformers>=2.6.0   # 本地 BGE + bge-reranker
 huggingface_hub>=0.23.0        # 模型下载到本地目录
 
 # 向量检索

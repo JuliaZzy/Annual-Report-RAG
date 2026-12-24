@@ -1,6 +1,6 @@
 # 上市公司年报 RAG 问答系统
 
-> 基于检索增强生成（RAG）的 A 股上市公司年度报告智能问答系统，提供**原生实现**与 **LangChain 实现**两套完整管线，覆盖数据获取 → PDF 解析 → 分块 → 向量索引 → 混合检索 → 重排 → 生成 → 评估的全流程。
+> 基于检索增强生成（RAG）的 A 股上市公司年度报告智能问答系统。LangChain LCEL 串联「公司/年份路由 → FAISS + BM25 混合召回 → RRF → bge-reranker」，覆盖数据获取 → PDF 解析 → 分块 → 向量索引 → 混合检索 → 重排 → 生成 → 评估的全流程。
 
 ![Python](https://img.shields.io/badge/Python-3.10+-blue)
 ![FAISS](https://img.shields.io/badge/VectorStore-FAISS-orange)
@@ -18,11 +18,9 @@
 ## ✨ 项目亮点
 
 - **真实数据、真实噪声**：数据来自巨潮资讯网（证监会指定披露平台），5 家公司 × 3 年 = 15 份年报 PDF（约 85 MB），包含扫描件、嵌套财务表格、页眉页脚等真实工程挑战。
-- **两套实现对照**：
-  - **原生版**（`src/`）—— 企业级生产参考，手动控制每个环节，**向量检索 + BM25 + RRF 融合 + CrossEncoder 重排**，约 700 行。
-  - **LangChain 版**（`src_langchain/`）—— 同一套语料上的框架实现。LCEL 串联「公司/年份路由 → FAISS + BM25 混合召回 → RRF → bge-reranker」，用来和原生版对照，也单独做了优化前后的 RAGAS 对比。
+- **LangChain 实现**：LCEL 串联「公司/年份路由 → FAISS + BM25 混合召回 → RRF → bge-reranker」，并单独做了优化前后的 RAGAS 对比。
 - **混合检索**：向量语义检索 + BM25 关键词检索，用 RRF（Reciprocal Rank Fusion）融合，互补语义理解与精确数字/代码匹配的盲区。
-- **可评估、可消融**：内置 20 道标准测试题（含"应拒绝"幻觉控制题），RAGAS 四项指标自动评估，支持「分块策略 × 检索方式」9 种组合的消融实验。
+- **可评估**：内置 21 道标准测试题（含"应拒绝"幻觉控制题），RAGAS 四项指标自动评估。
 - **一键服务化**：FastAPI HTTP 服务 + 教学可视化 Web 页面。
 
 ---
@@ -31,31 +29,31 @@
 
 ```
 原始 PDF ──▶ 数据获取 ──▶ PDF 解析 ──▶ 文档分块 ──▶ 向量索引 ──▶ 问答流水线 ──▶ 评估
-         download    parse_pdf   chunk_docs   build_index   rag_pipeline   evaluation
-         (巨潮 API)  (表格+OCR    (三种策略)   (FAISS)      (检索→重排→生成) (RAGAS+消融)
-                     +章节结构)
+         download    table_parser  split_docs   build_index   rag_chain_lc   evaluation
+         (巨潮 API)  (表格+OCR     (正文递归     (FAISS)      (检索→重排→生成) (RAGAS)
+                     +章节结构)     切分)
 ```
 
-问答流水线（原生版）：
+问答流水线：
 
 ```
-用户提问 ─▶ [可选] 查询改写 ─▶ 向量检索(top-10) ┐
-                          └▶ BM25 检索(top-10) ┴▶ RRF 融合 ─▶ [可选] Rerank ─▶ top-4 ─▶ LLM 生成
+用户提问 ─▶ 公司/年份路由 ─▶ 向量检索 ┐
+                          └▶ BM25 检索 ┴▶ RRF 融合 ─▶ bge-reranker ─▶ LLM 生成
 ```
 
 ---
 
 ## 🧰 技术栈
 
-| 环节 | 原生版 | LangChain 版 |
-|------|--------|--------------|
-| PDF 解析 | pdfplumber + PyMuPDF + pytesseract | PyMuPDFLoader |
-| 分块 | 自实现三策略（fixed / semantic / hierarchical） | RecursiveCharacterTextSplitter |
-| Embedding | DashScope `text-embedding-v3`（API，1024 维） | 本地 `BAAI/bge-small-zh-v1.5`（512 维） |
-| 向量库 | FAISS `IndexFlatIP` | FAISS（LangChain 封装） |
-| 检索 | 向量 + BM25 + RRF + CrossEncoder Rerank | 单路向量检索 |
-| LLM | DashScope `qwen-plus`（temperature=0.1） | 同左 |
-| 服务 | FastAPI + uvicorn | — |
+| 环节 | 实现 |
+|------|------|
+| PDF 解析 | PyMuPDF 原生网格 + 按区域 OCR / DeepDOC |
+| 分块 | 正文递归切分 + 表格按行组分块 |
+| Embedding | 本地 `BAAI/bge-small-zh-v1.5`（512 维） |
+| 向量库 | FAISS（LangChain 封装） |
+| 检索 | 公司/年份路由 + 向量 + BM25 + RRF + bge-reranker |
+| LLM | DashScope `qwen-plus`（temperature=0.1） |
+| 服务 | FastAPI + uvicorn |
 
 ---
 
@@ -84,7 +82,7 @@ export DASHSCOPE_API_KEY=sk-xxxxxxxx
 
 ### 3. 使用现成数据与索引
 
-仓库已包含 15 份原始年报 PDF、DeepDOC 解析结果，以及 `vectorstore/faiss_lc/` 中配套的 LangChain 索引，合计约 153 MiB。使用 LangChain 版时无需重新下载年报、解析 PDF 或构建索引。该索引对应 2026-12-15 表格行整理后的版本，评测结果见 `evaluation/results/langchain_20261215_010623.json`。
+仓库已包含 15 份原始年报 PDF、DeepDOC 解析结果，以及 `vectorstore/faiss_lc/` 中配套的 LangChain 索引，合计约 153 MiB。使用时无需重新下载年报、解析 PDF 或构建索引。该索引对应 2026-12-15 表格行整理后的版本，评测结果见 `evaluation/results/langchain_20261215_010623.json`。
 
 模型权重 `models/` 未上传。安装依赖、配置 API Key 后，先准备与索引一致的 embedding 模型，再直接提问：
 
@@ -95,34 +93,21 @@ python src_langchain/rag_chain_lc.py     # 加载仓库内现成索引
 
 首次检索时，若本地没有 `BAAI/bge-reranker-base`，程序会自动下载重排模型，需要联网；使用现成索引不需要下载 DeepDOC 解析模型。
 
-以下步骤用于重新构建；原生版的解析、分块和索引未包含在仓库内，使用原生版时仍需生成。
+以下步骤用于重新构建。
 
-**原生版（DashScope API）：**
-
-```bash
-python src/download_reports.py     # 下载 15 份年报 PDF → data/raw_pdf/
-python src/parse_pdf.py            # 解析为结构化 JSON → data/parsed/
-python src/chunk_documents.py      # 分块（默认 semantic）→ data/chunks/
-python src/build_index.py          # 构建 FAISS 向量索引 → vectorstore/  (约 0.35 元 / 5~10 分钟)
-```
-
-**LangChain 版（本地 BGE，全程免费离线）：**
+新版 PDF 解析支持原生网格、区域 OCR、定点复核和跨页表头继承。见 [表格解析与建库说明](src_langchain/table_parser/README.md)。默认优先使用新版解析目录和新版索引。仅使用原有 DeepDOC 时可显式指定 `--parser deepdoc`。
 
 ```bash
-python src_langchain/download_model.py   # 下载 BGE 模型 → models/
-python src_langchain/build_index_lc.py   # 构建索引 → vectorstore/faiss_lc/
+python src_langchain/download_reports.py  # 下载 15 份年报 PDF → data/raw_pdf/
+python src_langchain/download_model.py    # 下载 BGE 模型 → models/
+python src_langchain/build_index_lc.py    # 根据已有解析目录选择建库方式
 ```
 
 ### 4. 提问
 
 ```bash
-# 原生版 —— 交互式 / 单次查询 / 带过滤
-python src/rag_pipeline.py
-python src/rag_pipeline.py --query "贵州茅台2023年营业收入是多少"
-python src/rag_pipeline.py --query "营业收入" --stock 600519 --year 2023
-
-# LangChain 版
 python src_langchain/rag_chain_lc.py
+python src_langchain/rag_chain_lc.py --query "贵州茅台2023年营业收入是多少" --with-sources
 ```
 
 输出示例：
@@ -134,11 +119,12 @@ python src_langchain/rag_chain_lc.py
   [2] 600519 2023年报 · 第十节 > 三、关键审计事项 · 第56页
 ```
 
-### 5. 启动 HTTP 服务（可选）
+### 5. 启动 HTTP 服务与 Web 页面
 
 ```bash
-cd src && uvicorn serve:app --host 0.0.0.0 --port 8000
-# 浏览器打开 http://localhost:8000/docs 交互测试
+cd src_langchain && uvicorn serve:app --host 0.0.0.0 --port 8000
+# 浏览器打开 http://localhost:8000 使用问答页面
+# http://localhost:8000/docs 可交互测试 API
 ```
 
 ```bash
@@ -151,13 +137,20 @@ curl -X POST http://localhost:8000/query \
 
 ## 📊 评估
 
-内置 20 道标准题（`evaluation/questions.json`），RAGAS 四项指标自动评估：
+表格解析可单独离线评测，使用原始年报样页核对数字、列头与表格上下文。参见 [评测规则及修复前后结果](evaluation/table_benchmark.md)。
 
 ```bash
-python evaluation/evaluate.py --pipeline both   # 原生版 vs LangChain 版对比
+python evaluation/evaluate_tables.py
+python evaluation/evaluate_tables.py --holdout
 ```
 
-LangChain 版在同一套裁判（DashScope `qwen-plus`）下做了检索优化前后对比，题集仍是这 20 题。优化前是单路向量 top-4；优化后是公司/年份路由 + BM25/向量 RRF + `bge-reranker-base`。
+内置 21 道标准题（`evaluation/questions.json`），RAGAS 四项指标自动评估：
+
+```bash
+python evaluation/evaluate.py
+```
+
+LangChain 版在同一套裁判（DashScope `qwen-plus`）下做了检索优化前后对比。优化前是单路向量 top-4；优化后是公司/年份路由 + BM25/向量 RRF + `bge-reranker-base`。
 
 | 指标 | 优化前 | 优化后 |
 |------|:------:|:------:|
@@ -175,36 +168,24 @@ LangChain 版在同一套裁判（DashScope `qwen-plus`）下做了检索优化�
 
 > 财报表格被按页切开后，本年列和上年列会落在同一段里，精确数字题仍会偶尔取错列。上下文精确率不到 0.5，主要是因为送进模型的 4–6 个片段里仍有页眉、附注和关联交易噪声。
 
-消融实验（分块策略 × 检索方式，`Hit Rate` / `MRR`，不依赖 LLM）：
-
-```bash
-python evaluation/compare_strategies.py --strategies semantic,hierarchical --modes vector_only,bm25_only,hybrid
-```
-
 ---
 
 ## 📁 目录结构
 
 ```
 rag_annual_report/
-├── src/                      # 原生版（DashScope API）
-│   ├── download_reports.py   # 巨潮 API 下载 PDF
-│   ├── parse_pdf.py          # PDF → 结构化 JSON blocks
-│   ├── chunk_documents.py    # blocks → chunks（三种策略）
-│   ├── build_index.py        # chunks → FAISS 向量索引
-│   ├── rag_pipeline.py       # 问答流水线（BM25+向量+RRF+Rerank+LLM）
-│   ├── serve.py              # FastAPI HTTP 服务
-│   └── static/index.html     # 可视化 Web 页面
 ├── src_langchain/            # LangChain 版（本地 BGE + DashScope LLM）
+│   ├── download_reports.py   # 巨潮 API 下载 PDF
 │   ├── download_model.py     # BGE 模型下载
 │   ├── build_index_lc.py     # PDF → FAISS（LangChain 链路）
-│   └── rag_chain_lc.py       # LCEL RAG 链
+│   ├── rag_chain_lc.py       # LCEL RAG 链
+│   ├── serve.py              # FastAPI HTTP 服务
+│   └── static/index.html     # 可视化 Web 页面
 ├── evaluation/
-│   ├── questions.json        # 20 道标准测试题 + ground truth
+│   ├── questions.json        # 21 道标准测试题 + ground truth
 │   ├── evaluate.py           # RAGAS 四项指标评估
-│   ├── compare_strategies.py # 消融实验
 │   └── results/              # 评估结果（JSON/CSV）
-├── data/         # 原始 PDF、清单及 DeepDOC 解析结果
+├── data/         # 原始 PDF、清单及解析结果
 ├── vectorstore/  # 已构建的 LangChain FAISS 索引及配套文档
 ├── models/       # (gitignored) 本地 BGE 模型
 └── requirements.txt

@@ -1,7 +1,7 @@
 """
 RAGAS 自动化评估脚本
 
-对原生版 RAG 和 LangChain 版 RAG 进行标准化评测，
+对 LangChain 版 RAG 进行标准化评测，
 输出 4 项 RAGAS 核心指标：
   - Faithfulness（忠实度）：答案是否完全来自检索内容，无幻觉
   - Answer Relevancy（答案相关性）：答案是否回答了问题
@@ -9,10 +9,8 @@ RAGAS 自动化评估脚本
   - Context Recall（上下文召回率）：有用内容有多少被检索到了
 
 使用方式：
-  python evaluate.py --pipeline native       # 评估原生版
-  python evaluate.py --pipeline langchain    # 评估 LangChain 版
-  python evaluate.py --pipeline both         # 两版都评估并对比
-  python evaluate.py --pipeline native --question-ids 1,2,3  # 只跑部分题
+  python evaluate.py
+  python evaluate.py --question-ids 1,2,3  # 只跑部分题
 
 依赖：
   pip install ragas datasets openai
@@ -21,7 +19,7 @@ RAGAS 自动化评估脚本
 注意：
   RAGAS 本身也需要调用 LLM 来打分（Faithfulness 和 Answer Relevancy）
   默认使用 OpenAI GPT-4，这里改为 DashScope qwen-plus
-  RAGAS 评估一次约消耗 20 道题 × 每题多次 LLM 调用，注意 token 成本
+  RAGAS 评估一次约消耗题集中计分题 × 每题多次 LLM 调用，注意 token 成本
 """
 
 import os
@@ -117,42 +115,6 @@ def _result_row(question: dict, answer: str, contexts: list, usage: dict, latenc
     return row
 
 
-# ── 原生版 RAG 调用 ──────────────────────────────────────────────────────────
-
-def run_native_rag(questions: list[dict]) -> list[dict]:
-    """
-    调用 src/rag_pipeline.py 中的 RAGPipeline 跑所有测试题。
-    返回 RAGAS 所需格式：[{question, answer, contexts, ground_truth}]
-    """
-    sys.path.insert(0, str(BASE_DIR / "src"))
-    from rag_pipeline import RAGPipeline   # 直接 import 模块
-
-    logger.info("初始化原生 RAG Pipeline...")
-    pipeline = RAGPipeline(use_bm25=True, use_rerank=False)  # 评估时关闭 Rerank 加快速度
-
-    results = []
-    for q in questions:
-        logger.info(f"[{q['id']:02d}] {q['question'][:40]}...")
-        started = time.perf_counter()
-        try:
-            result = pipeline.query(q["question"], verbose=False)
-            latency = time.perf_counter() - started
-            results.append(_result_row(
-                q,
-                result["answer"],
-                [r["content"] for r in result["retrieved"]],
-                result.get("usage") or _zero_usage(),
-                latency,
-            ))
-        except Exception as e:
-            logger.error(f"  题目 {q['id']} 失败: {e}")
-            results.append(_result_row(
-                q, f"ERROR: {e}", [], _zero_usage(), time.perf_counter() - started,
-            ))
-
-    return results
-
-
 # ── LangChain 版 RAG 调用 ────────────────────────────────────────────────────
 
 def run_langchain_rag(questions: list[dict]) -> list[dict]:
@@ -162,7 +124,6 @@ def run_langchain_rag(questions: list[dict]) -> list[dict]:
     sys.path.insert(0, str(BASE_DIR / "src_langchain"))
 
     logger.info("初始化 LangChain RAG 链...")
-    # 动态 import 避免模块名冲突
     import importlib.util
     spec   = importlib.util.spec_from_file_location(
         "rag_chain_lc",
@@ -375,34 +336,11 @@ def save_results(raw_results: list[dict], scores: dict, pipeline_name: str):
     logger.info(f"CSV 摘要已保存 → {csv_path}")
 
 
-# ── 两版对比输出 ──────────────────────────────────────────────────────────────
-
-def print_comparison(native_scores: dict, lc_scores: dict):
-    metrics = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
-    labels  = {
-        "faithfulness":       "忠实度",
-        "answer_relevancy":   "答案相关性",
-        "context_precision":  "上下文精确率",
-        "context_recall":     "上下文召回率",
-    }
-
-    print(f"\n{'='*65}")
-    print(f"{'指标':<20} {'原生版（DashScope Embed）':>20} {'LangChain版（BGE Embed）':>20}")
-    print(f"{'='*65}")
-    for m in metrics:
-        n_val = native_scores.get(m, 0)
-        l_val = lc_scores.get(m, 0)
-        diff  = n_val - l_val
-        arrow = "↑" if diff > 0.01 else ("↓" if diff < -0.01 else "≈")
-        print(f"{labels[m]:<20} {n_val:>20.4f} {l_val:>20.4f}  {arrow}")
-    print(f"{'='*65}")
-
-
 # ── 入口 ──────────────────────────────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(description="RAG 系统 RAGAS 评估")
-    parser.add_argument("--pipeline",     choices=["native", "langchain", "both"], default="native")
+    parser.add_argument("--pipeline", choices=["langchain"], default="langchain")
     parser.add_argument("--question-ids", type=str, default=None, help="指定题号，逗号分隔，如 1,2,3")
     parser.add_argument("--skip-ragas",   action="store_true", help="跳过 RAGAS 打分，只打印答案")
     args = parser.parse_args()
@@ -411,25 +349,12 @@ def main():
     questions = load_questions(q_ids)
     logger.info(f"加载 {len(questions)} 道测试题")
 
-    native_results = lc_results = None
-    native_scores  = lc_scores  = None
-
-    if args.pipeline in ("native", "both"):
-        native_results = run_native_rag(questions)
-        analyze_by_type(native_results)
-        if not args.skip_ragas:
-            native_scores = run_ragas_eval(native_results, "native")
-        save_results(native_results, native_scores, "native")
-
-    if args.pipeline in ("langchain", "both"):
-        lc_results = run_langchain_rag(questions)
-        analyze_by_type(lc_results)
-        if not args.skip_ragas:
-            lc_scores = run_ragas_eval(lc_results, "langchain")
-        save_results(lc_results, lc_scores, "langchain")
-
-    if args.pipeline == "both" and native_scores and lc_scores:
-        print_comparison(native_scores, lc_scores)
+    lc_results = run_langchain_rag(questions)
+    analyze_by_type(lc_results)
+    lc_scores = None
+    if not args.skip_ragas:
+        lc_scores = run_ragas_eval(lc_results, "langchain")
+    save_results(lc_results, lc_scores, "langchain")
 
 
 if __name__ == "__main__":

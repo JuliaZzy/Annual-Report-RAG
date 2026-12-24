@@ -1,0 +1,997 @@
+{
+  "parser_code_sha256": "fae60f849d6c58705ac9d70e241d5ea5ac9e13f3a5e81766f6c5faf66aecb259",
+  "cases_sha256": "ac2f22e0f3b4dedfdc06e5dbadead242c52c222a6f06b2b0f6994bb661745ace",
+  "mode": "offline",
+  "version": 1,
+  "parser": [
+    "document-regions-v6"
+  ],
+  "pymupdf": "2.2",
+  "files": {
+    "601318_2023": "f55538814200d77a61492ba216e45508f487064207bca6a4d90c7b55add43823",
+    "600519_2021": "f65effdde58bcea99fd6bdb53f61b31d5c432e6dfb2661e5caf05156a433ea5a",
+    "002415_2022": "8ba8401a64c8229d5a434e6031875b4486f69b5850c65e3f2d0fd83ffe7a67ab",
+    "000858_2021": "b4a35e397801da6cd4ebb27e31d59a104bc94188b282e2f138d8e92d6a9532b5",
+    "300750_2022": "ac4fa5c3b96956462054986773b0c6129189ba6dcdc257c737f1b398ca7e2a10"
+  },
+  "summary": {
+    "detected": {
+      "passed": 8,
+      "total": 8,
+      "rate": 1.0
+    },
+    "grid": {
+      "passed": 8,
+      "total": 8,
+      "rate": 1.0
+    },
+    "usable": {
+      "passed": 8,
+      "total": 8,
+      "rate": 1.0
+    },
+    "row_width": {
+      "passed": 14,
+      "total": 14,
+      "rate": 1.0
+    },
+    "number": {
+      "passed": 22,
+      "total": 22,
+      "rate": 1.0
+    },
+    "header": {
+      "passed": 22,
+      "total": 22,
+      "rate": 1.0
+    },
+    "bound": {
+      "passed": 22,
+      "total": 22,
+      "rate": 1.0
+    },
+    "unit": {
+      "passed": 5,
+      "total": 5,
+      "rate": 1.0
+    },
+    "currency": {
+      "passed": 4,
+      "total": 4,
+      "rate": 1.0
+    },
+    "different_from": {
+      "passed": 3,
+      "total": 3,
+      "rate": 1.0
+    },
+    "indexed_text": {
+      "passed": 22,
+      "total": 22,
+      "rate": 1.0
+    }
+  },
+  "routing": {},
+  "runs": [
+    {
+      "pdf": "601318_2023",
+      "start": 11,
+      "end": 11,
+      "stats": {
+        "seconds": 3.867,
+        "requests": 0,
+        "estimated_cost": 0.0,
+        "currency": "CNY",
+        "tokens": 0
+      },
+      "pages": [
+        {
+          "page": 11,
+          "layout": "pdf_native",
+          "warnings": [],
+          "region_checks": []
+        }
+      ]
+    },
+    {
+      "pdf": "600519_2021",
+      "start": 5,
+      "end": 5,
+      "stats": {
+        "seconds": 0.775,
+        "requests": 0,
+        "estimated_cost": 0.0,
+        "currency": "CNY",
+        "tokens": 0
+      },
+      "pages": [
+        {
+          "page": 5,
+          "layout": "pdf_native",
+          "warnings": [],
+          "region_checks": []
+        }
+      ]
+    },
+    {
+      "pdf": "002415_2022",
+      "start": 10,
+      "end": 10,
+      "stats": {
+        "seconds": 1.057,
+        "requests": 0,
+        "estimated_cost": 0.0,
+        "currency": "CNY",
+        "tokens": 0
+      },
+      "pages": [
+        {
+          "page": 10,
+          "layout": "pdf_native",
+          "warnings": [],
+          "region_checks": []
+        }
+      ]
+    },
+    {
+      "pdf": "000858_2021",
+      "start": 6,
+      "end": 6,
+      "stats": {
+        "seconds": 1.054,
+        "requests": 0,
+        "estimated_cost": 0.0,
+        "currency": "CNY",
+        "tokens": 0
+      },
+      "pages": [
+        {
+          "page": 6,
+          "layout": "pdf_native",
+          "warnings": [],
+          "region_checks": []
+        }
+      ]
+    },
+    {
+      "pdf": "300750_2022",
+      "start": 7,
+      "end": 7,
+      "stats": {
+        "seconds": 1.076,
+        "requests": 0,
+        "estimated_cost": 0.0,
+        "currency": "CNY",
+        "tokens": 0
+      },
+      "pages": [
+        {
+          "page": 7,
+          "layout": "pdf_native",
+          "warnings": [],
+          "region_checks": []
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "pa23-balance",
+      "pdf": "601318_2023",
+      "page": 11,
+      "name": "中国平安 · 年末余额",
+      "table_id": "601318_2023_中国平安_中国平安2023年年度报告_11-11.pdf#p1#r1#t1",
+      "iou": 0.9523,
+      "context": {
+        "unit": [
+          "百万元",
+          "百万元"
+        ],
+        "currency": [
+          "人民币",
+          "人民币"
+        ]
+      },
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "unit": [
+          true
+        ],
+        "currency": [
+          true
+        ],
+        "row_width": [
+          true
+        ],
+        "number": [
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "总资产",
+          "slot": 1,
+          "expected": [
+            "2023年12月31日",
+            "11,583,417"
+          ],
+          "actual": [
+            "2023年12月31日",
+            "11,583,417"
+          ],
+          "actual_width": 5,
+          "expected_width": 5,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "总资产",
+          "slot": 2,
+          "expected": [
+            "2022年12月31日/调整前",
+            "11,137,168"
+          ],
+          "actual": [
+            "2022年12月31日/调整前",
+            "11,137,168"
+          ],
+          "actual_width": 5,
+          "expected_width": 5,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "pa23-annual",
+      "pdf": "601318_2023",
+      "page": 11,
+      "name": "中国平安 · 年度金额",
+      "table_id": "601318_2023_中国平安_中国平安2023年年度报告_11-11.pdf#p1#r2#t1",
+      "iou": 0.8003,
+      "context": {
+        "unit": [
+          "百万元",
+          "百万元"
+        ],
+        "currency": [
+          "人民币",
+          "人民币"
+        ]
+      },
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "unit": [
+          true
+        ],
+        "currency": [
+          true
+        ],
+        "different_from": [
+          true
+        ],
+        "row_width": [
+          true,
+          true
+        ],
+        "number": [
+          true,
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "营业收入",
+          "slot": 1,
+          "expected": [
+            "2023年",
+            "913,789"
+          ],
+          "actual": [
+            "2023年",
+            "913,789"
+          ],
+          "actual_width": 5,
+          "expected_width": 5,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "营业收入",
+          "slot": 2,
+          "expected": [
+            "2022年/调整前",
+            "1,110,568"
+          ],
+          "actual": [
+            "2022年/调整前",
+            "1,110,568"
+          ],
+          "actual_width": 5,
+          "expected_width": 5,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "经营活动产生的现金流量净额",
+          "slot": 1,
+          "expected": [
+            "2023年",
+            "360,403"
+          ],
+          "actual": [
+            "2023年",
+            "360,403"
+          ],
+          "actual_width": 5,
+          "expected_width": 5,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "pa23-quarter",
+      "pdf": "601318_2023",
+      "page": 11,
+      "name": "中国平安 · 季度收入",
+      "table_id": "601318_2023_中国平安_中国平安2023年年度报告_11-11.pdf#p1#r5#t1",
+      "iou": 0.7218,
+      "context": {
+        "unit": [
+          "百万元",
+          "百万元"
+        ],
+        "currency": [
+          "人民币",
+          "人民币"
+        ]
+      },
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "unit": [
+          true
+        ],
+        "currency": [
+          true
+        ],
+        "different_from": [
+          true
+        ],
+        "row_width": [
+          true
+        ],
+        "number": [
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "营业收入",
+          "slot": 1,
+          "expected": [
+            "2023年第一季度",
+            "253,778"
+          ],
+          "actual": [
+            "2023年 第一季度",
+            "253,778"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "营业收入",
+          "slot": 4,
+          "expected": [
+            "2023年第四季度",
+            "208,851"
+          ],
+          "actual": [
+            "2023年 第四季度",
+            "208,851"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "mt21",
+      "pdf": "600519_2021",
+      "page": 5,
+      "name": "茅台 · 收入与资产",
+      "table_id": "600519_2021_贵州茅台_贵州茅台2021年年度报告_5-5.pdf#p1#r2#t1",
+      "iou": 0.9922,
+      "context": {
+        "unit": [
+          "元",
+          "元"
+        ],
+        "currency": [
+          "人民币",
+          "人民币"
+        ]
+      },
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "unit": [
+          true
+        ],
+        "currency": [
+          true
+        ],
+        "row_width": [
+          true,
+          true
+        ],
+        "number": [
+          true,
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "营业收入",
+          "slot": 1,
+          "expected": [
+            "2021年",
+            "106,190,154,843.76"
+          ],
+          "actual": [
+            "2021年",
+            "106,190,154,843.76"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "营业收入",
+          "slot": 2,
+          "expected": [
+            "2020年",
+            "94,915,380,916.72"
+          ],
+          "actual": [
+            "2020年",
+            "94,915,380,916.72"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "总资产",
+          "slot": 1,
+          "expected": [
+            "2021年末",
+            "255,168,195,159.90"
+          ],
+          "actual": [
+            "2021年末",
+            "255,168,195,159.90"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "hik22",
+      "pdf": "002415_2022",
+      "page": 10,
+      "name": "海康威视 · 每股收益与负增长",
+      "table_id": "002415_2022_海康威视_2022年年度报告_10-10.pdf#p1#r2#t1",
+      "iou": 0.9963,
+      "context": {},
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "row_width": [
+          true,
+          true
+        ],
+        "number": [
+          true,
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "基本每股收益（元/股）",
+          "slot": 1,
+          "expected": [
+            "2022年",
+            "1.370"
+          ],
+          "actual": [
+            "2022 年",
+            "1.370"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "基本每股收益（元/股）",
+          "slot": 3,
+          "expected": [
+            "本年比上年增减",
+            "-24.31%"
+          ],
+          "actual": [
+            "本年比上年增减",
+            "-24.31%"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "总资产（元）",
+          "slot": 2,
+          "expected": [
+            "2021年末",
+            "103,864,543,195.18"
+          ],
+          "actual": [
+            "2021 年末",
+            "103,864,543,195.18"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "wly21",
+      "pdf": "000858_2021",
+      "page": 6,
+      "name": "五粮液 · 收入与资产",
+      "table_id": "000858_2021_五粮液_2021年年度报告_6-6.pdf#p1#r3#t1",
+      "iou": 0.9931,
+      "context": {},
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "row_width": [
+          true,
+          true
+        ],
+        "number": [
+          true,
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "营业收入（元）",
+          "slot": 1,
+          "expected": [
+            "2021年",
+            "66,209,053,612.11"
+          ],
+          "actual": [
+            "2021 年",
+            "66,209,053,612.11"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "营业收入（元）",
+          "slot": 2,
+          "expected": [
+            "2020年",
+            "57,321,059,453.15"
+          ],
+          "actual": [
+            "2020 年",
+            "57,321,059,453.15"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "总资产（元）",
+          "slot": 1,
+          "expected": [
+            "2021年末",
+            "135,620,812,221.13"
+          ],
+          "actual": [
+            "2021 年末",
+            "135,620,812,221.13"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "catl22",
+      "pdf": "300750_2022",
+      "page": 7,
+      "name": "宁德时代 · 主要数据",
+      "table_id": "300750_2022_宁德时代_2022年年度报告_7-7.pdf#p1#r2#t1",
+      "iou": 0.9909,
+      "context": {},
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "row_width": [
+          true,
+          true
+        ],
+        "number": [
+          true,
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "营业收入（万元）",
+          "slot": 1,
+          "expected": [
+            "2022年",
+            "32,859,398.75"
+          ],
+          "actual": [
+            "2022 年",
+            "32,859,398.75"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "营业收入（万元）",
+          "slot": 2,
+          "expected": [
+            "2021年",
+            "13,035,579.64"
+          ],
+          "actual": [
+            "2021 年",
+            "13,035,579.64"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "资产总额（万元）",
+          "slot": 1,
+          "expected": [
+            "2022年末",
+            "60,095,235.19"
+          ],
+          "actual": [
+            "2022 年末",
+            "60,095,235.19"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    },
+    {
+      "id": "catl22-quarter",
+      "pdf": "300750_2022",
+      "page": 7,
+      "name": "宁德时代 · 季度收入与现金流",
+      "table_id": "300750_2022_宁德时代_2022年年度报告_7-7.pdf#p1#r3#t1",
+      "iou": 0.9807,
+      "context": {
+        "unit": [
+          "万元",
+          "万元"
+        ]
+      },
+      "alerts": [],
+      "checks": {
+        "detected": [
+          true
+        ],
+        "grid": [
+          true
+        ],
+        "usable": [
+          true
+        ],
+        "unit": [
+          true
+        ],
+        "different_from": [
+          true
+        ],
+        "row_width": [
+          true,
+          true
+        ],
+        "number": [
+          true,
+          true,
+          true
+        ],
+        "header": [
+          true,
+          true,
+          true
+        ],
+        "bound": [
+          true,
+          true,
+          true
+        ],
+        "indexed_text": [
+          true,
+          true,
+          true
+        ]
+      },
+      "facts": [
+        {
+          "row": "营业收入",
+          "slot": 1,
+          "expected": [
+            "第一季度",
+            "4,867,841.91"
+          ],
+          "actual": [
+            "第一季度",
+            "4,867,841.91"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "营业收入",
+          "slot": 4,
+          "expected": [
+            "第四季度",
+            "11,825,374.70"
+          ],
+          "actual": [
+            "第四季度",
+            "11,825,374.70"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        },
+        {
+          "row": "经营活动产生的现金流量净额",
+          "slot": 3,
+          "expected": [
+            "第三季度",
+            "728,560.56"
+          ],
+          "actual": [
+            "第三季度",
+            "728,560.56"
+          ],
+          "actual_width": 4,
+          "expected_width": 4,
+          "row_matches": 1,
+          "bound": true,
+          "indexed_text": true
+        }
+      ]
+    }
+  ],
+  "dataset": "table_holdout.json"
+}
