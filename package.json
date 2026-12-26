@@ -1,0 +1,7 @@
+{
+  "name": "annual-report-rag",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.mjs"
+  }
+}

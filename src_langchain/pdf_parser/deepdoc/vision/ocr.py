@@ -21,7 +21,7 @@ import os
 
 from huggingface_hub import snapshot_download
 
-from pdf_parser.paths import deepdoc_model_dir
+from ...paths import deepdoc_model_dir
 from .operators import *  # noqa: F403
 from . import operators
 import math

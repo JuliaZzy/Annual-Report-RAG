@@ -27,9 +27,9 @@ import numpy as np
 from pypdf import PdfReader as pdf2_read
 
 # from api import settings
-from pdf_parser.paths import deepdoc_model_dir
-from pdf_parser.deepdoc.vision import OCR, Recognizer, LayoutRecognizer, TableStructureRecognizer
-from pdf_parser import tokenizer as rag_tokenizer
+from ...paths import deepdoc_model_dir
+from ..vision import OCR, Recognizer, LayoutRecognizer, TableStructureRecognizer
+from ... import tokenizer as rag_tokenizer
 from copy import deepcopy
 from huggingface_hub import snapshot_download
 

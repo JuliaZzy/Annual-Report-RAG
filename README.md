@@ -49,13 +49,13 @@
 
 | 环节 | 原生版 | LangChain 版 |
 |------|--------|--------------|
-| PDF 解析 | pdfplumber + PyMuPDF + pytesseract | PyMuPDFLoader |
+| PDF 解析 | pdfplumber + PyMuPDF + pytesseract | DeepDOC，网页也支持 PyMuPDF |
 | 分块 | 自实现三策略（fixed / semantic / hierarchical） | RecursiveCharacterTextSplitter |
 | Embedding | DashScope `text-embedding-v3`（API，1024 维） | 本地 `BAAI/bge-small-zh-v1.5`（512 维） |
 | 向量库 | FAISS `IndexFlatIP` | FAISS（LangChain 封装） |
-| 检索 | 向量 + BM25 + RRF + CrossEncoder Rerank | 单路向量检索 |
+| 检索 | 向量 + BM25 + RRF + CrossEncoder Rerank | 向量 + BM25 + RRF + 可选重排 |
 | LLM | DashScope `qwen-plus`（temperature=0.1） | 同左 |
-| 服务 | FastAPI + uvicorn | — |
+| 服务 | 命令行 | FastAPI + uvicorn |
 
 ---
 
@@ -134,15 +134,33 @@ python src_langchain/rag_chain_lc.py
   [2] 600519 2023年报 · 第十节 > 三、关键审计事项 · 第56页
 ```
 
-### 5. 启动 HTTP 服务（可选）
+### 5. 启动网页演示
+
+首次使用时，在项目根目录创建 `.venv`，安装依赖并下载 BGE 模型。已准备好环境和模型时可跳过这一步。
 
 ```bash
-cd src && uvicorn serve:app --host 0.0.0.0 --port 8000
-# 浏览器打开 http://localhost:8000/docs 交互测试
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python src_langchain/download_model.py
 ```
 
+日常启动只需在项目根目录运行 `npm run dev`（Node.js 18+）。命令会直接使用 `.venv` 启动 FastAPI，服务就绪后自动打开 [年报问答](http://127.0.0.1:8010/)。修改 Python 文件时服务会自动重载，修改前端文件后刷新浏览器即可。按 `Ctrl+C` 停止服务。
+
+安装 VS Code 的 Python 扩展后，打开本项目的新终端会自动激活 `.venv`。
+
+网页加载仓库自带的 15 份年报索引。首次提问会初始化 BGE 和 BM25。配置 `DASHSCOPE_API_KEY` 后即可生成回答。未配置时仍可上传、向量化和查看检索结果。若本地已有 `models/bge-reranker-base/`，网页会启用重排。
+
+- **对话问答** 支持追问、公司和年份筛选。展开左侧公司文件夹可限定到一份年报，点击引用可查看原文。
+- **检索过程** 可按问题和检索目标查看向量距离、BM25 分数、RRF 排名、模型上下文和回答。
+- **上传年报** 支持单个 50 MB 以内的 PDF。点击或拖入文件后自动解析，正文按 500 字分块、重叠 50 字。可按正文、表格或关键词筛选，展开查看完整内容。点击「确认并向量化」后，分块写入 `vectorstore/web_uploads/`，重启后仍可检索。
+
+上传时优先使用 `models/deepdoc/` 中的完整权重，缺少权重时使用 PyMuPDF 提取文本和表格。扫描件需要 DeepDOC。预览在服务端保留一小时，请使用单进程启动。
+
+[接口文档](http://127.0.0.1:8010/docs) 提供 `/query`、`/query/debug`、`/reports/preview` 和 `/reports/{preview_id}/index` 等接口。
+
 ```bash
-curl -X POST http://localhost:8000/query \
+curl -X POST http://127.0.0.1:8010/query \
   -H "Content-Type: application/json" \
   -d '{"question": "贵州茅台2023年营业收入是多少"}'
 ```
@@ -193,8 +211,9 @@ rag_annual_report/
 │   ├── chunk_documents.py    # blocks → chunks（三种策略）
 │   ├── build_index.py        # chunks → FAISS 向量索引
 │   ├── rag_pipeline.py       # 问答流水线（BM25+向量+RRF+Rerank+LLM）
-│   ├── serve.py              # FastAPI HTTP 服务
-│   └── static/index.html     # 可视化 Web 页面
+│   ├── serve.py              # FastAPI HTTP 服务，复用 LangChain 检索
+│   ├── web_reports.py        # PDF 预览与确认入库
+│   └── static/               # 问答、检索过程与分块预览
 ├── src_langchain/            # LangChain 版（本地 BGE + DashScope LLM）
 │   ├── download_model.py     # BGE 模型下载
 │   ├── build_index_lc.py     # PDF → FAISS（LangChain 链路）

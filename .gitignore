@@ -1,6 +1,7 @@
 # ===== 模型权重（不上传 GitHub）=====
 # 本地下载的 embedding 模型权重
 models/
+vectorstore/web_uploads/
 
 # ===== Python =====
 __pycache__/
@@ -29,14 +30,15 @@ ENV/
 *.key
 
 # ===== 编辑器 / 系统 =====
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .idea/
 .DS_Store
 Thumbs.db
 
 # ===== 本地编辑器 / 工具配置 =====
 .claude/
-.vscode/
 
 # ===== 本地文档（不公开）=====
 ARCHITECTURE.md

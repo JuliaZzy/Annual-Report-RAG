@@ -21,8 +21,8 @@ from collections import Counter
 import numpy as np
 from huggingface_hub import snapshot_download
 
-from pdf_parser.paths import deepdoc_model_dir
-from pdf_parser import tokenizer as rag_tokenizer
+from ...paths import deepdoc_model_dir
+from ... import tokenizer as rag_tokenizer
 from .recognizer import Recognizer
 
 

@@ -175,22 +175,22 @@ def extract_companies(question: str) -> list[str]:
     return found
 
 
-def extract_years(question: str) -> list[str]:
+def extract_years(question: str, corpus_years=CORPUS_YEARS) -> list[str]:
     """识别单一年份，以及「2021年至2023年」这类区间。"""
     years = {int(y) for y in re.findall(r"20\d{2}", question)}
     for match in re.finditer(r"(20\d{2})\s*年?\s*(?:至|到|—|–|-|~|～)\s*(20\d{2})", question):
         start, end = int(match.group(1)), int(match.group(2))
         years.update(range(min(start, end), max(start, end) + 1))
-    return [str(year) for year in sorted(years) if year in CORPUS_YEARS]
+    return [str(year) for year in sorted(years) if year in corpus_years]
 
 
-def retrieval_targets(question: str) -> list[tuple[Optional[str], Optional[str]]]:
+def retrieval_targets(question: str, corpus_years=CORPUS_YEARS) -> list[tuple[Optional[str], Optional[str]]]:
     """
     拆成若干（股票代码, 年份）检索目标。
     比较题和趋势题必须按目标分别召回，否则 top-k 会被其中一家/一年占满。
     """
     companies = extract_companies(question)
-    years = extract_years(question)
+    years = extract_years(question, corpus_years)
     if companies and years:
         return [(code, year) for code in companies for year in years]
     if companies:
@@ -210,13 +210,16 @@ def _metadata_filter(stock_code: Optional[str], year: Optional[str]):
 
 
 def _doc_key(doc) -> str:
+    if getattr(doc, "id", None):
+        return doc.id
     meta = doc.metadata or {}
-    return f"{meta.get('source','')}|{meta.get('page','')}|{doc.page_content[:80]}"
+    return f"{meta.get('source','')}|{meta.get('page','')}|{doc.page_content}"
 
 
-def reciprocal_rank_fusion(*ranked_lists: list, k: int = RRF_K) -> list:
+def reciprocal_rank_fusion(*ranked_lists: list, k: int = RRF_K, scores=None) -> list:
     """RRF：score(d) = Σ 1 / (k + rank)。向量和关键词各有盲区，用名次而不是分数相加。"""
-    scores: dict[str, float] = {}
+    if scores is None:
+        scores = {}
     chosen = {}
     for ranked in ranked_lists:
         for rank, doc in enumerate(ranked, 1):
@@ -247,10 +250,15 @@ class AnnualReportRetriever:
       3. bge-reranker-base 精排；多目标时按公司/年份配额保留，避免一边挤掉另一边
     """
 
-    def __init__(self, vectorstore):
+    def __init__(self, vectorstore, use_rerank=True):
         from langchain_core.retrievers import BaseRetriever
 
         self.vectorstore = vectorstore
+        self.use_rerank = use_rerank
+        self.years = {
+            int(doc.metadata["year"]) for doc in vectorstore.docstore._dict.values()
+            if re.fullmatch(r"20\d{2}", str(doc.metadata.get("year", "")))
+        }
         self._bm25 = None
         self._bm25_docs = None
         self._reranker = None
@@ -293,19 +301,16 @@ class AnnualReportRetriever:
         logger.info(f"加载 Reranker: {model_name}")
         self._reranker = CrossEncoder(model_name, max_length=512)
 
-    def _vector_search(self, query: str, stock_code, year, k: int) -> list:
-        filt = _metadata_filter(stock_code, year)
-        # 带过滤时必须先多取再筛。默认 fetch_k=20，在 1 万条里按公司年份过滤经常筛空。
-        fetch_k = 600 if filt else k
-        pairs = self.vectorstore.similarity_search_with_score(
+    def _vector_search(self, query: str, filt, k: int) -> list:
+        # FAISS 先召回再过滤，文件级筛选需要覆盖整个索引。
+        return self.vectorstore.similarity_search_with_score(
             BGE_QUERY_PREFIX + query,
             k=k,
             filter=filt,
-            fetch_k=fetch_k,
+            fetch_k=self.vectorstore.index.ntotal if filt else k,
         )
-        return [doc for doc, _score in pairs]
 
-    def _bm25_search(self, query: str, stock_code, year, k: int) -> list:
+    def _bm25_search(self, query: str, filt, k: int) -> list:
         import jieba
         import numpy as np
 
@@ -318,11 +323,9 @@ class AnnualReportRetriever:
                 break
             doc = self._bm25_docs[idx]
             meta = doc.metadata or {}
-            if stock_code and str(meta.get("stock_code", "")) != stock_code:
+            if filt and any(meta.get(key) != value for key, value in filt.items()):
                 continue
-            if year and str(meta.get("year", "")) != year:
-                continue
-            picked.append(doc)
+            picked.append((doc, float(scores[idx])))
             if len(picked) >= k:
                 break
         return picked
@@ -371,7 +374,7 @@ class AnnualReportRetriever:
     def _matched_terms(self, query: str) -> list[str]:
         return [term for term in SPECIFIC_TERMS if term in query]
 
-    def _lexical_hits(self, query: str, stock_code, year, k: int) -> list:
+    def _lexical_hits(self, query: str, filt, k: int) -> list:
         """在该公司该年份里，找出正文包含指标原文的块，并按 BM25 排序。"""
         terms = self._matched_terms(query)
         if not terms:
@@ -381,9 +384,7 @@ class AnnualReportRetriever:
         scoped = []
         for doc in self._bm25_docs:
             meta = doc.metadata or {}
-            if stock_code and str(meta.get("stock_code", "")) != stock_code:
-                continue
-            if year and str(meta.get("year", "")) != year:
+            if filt and any(meta.get(key) != value for key, value in filt.items()):
                 continue
             scoped.append(doc)
         matched = []
@@ -406,17 +407,37 @@ class AnnualReportRetriever:
         scores = self._bm25.get_scores(list(jieba.cut(query)))
         return {id(doc): float(scores[i]) for i, doc in enumerate(self._bm25_docs)}
 
-    def retrieve(self, query: str) -> list:
-        targets = retrieval_targets(query)
+    def retrieve(self, query: str, filters=None, trace=None) -> list:
+        """网页可指定检索范围，并记录本次召回的真实分数和排序。"""
+        filters = filters or {}
+        targets = retrieval_targets(query, self.years)
+        if filters.get("filename"):
+            targets = [(None, None)]
+        else:
+            targets = list(dict.fromkeys(
+                (filters.get("stock_code", code), filters.get("year", year))
+                for code, year in targets
+            ))
         terms = self._matched_terms(query)
         # 把指标词再拼一次，避免长问题把「基本每股收益」「毛利率」的权重冲掉
         search_query = query if not terms else f"{query} {terms[0]}"
         per_target = []
         for stock_code, year in targets:
-            vector_hits = self._vector_search(search_query, stock_code, year, TOP_K_EACH)
-            bm25_hits = self._bm25_search(search_query, stock_code, year, TOP_K_EACH)
-            fused = reciprocal_rank_fusion(vector_hits, bm25_hits)
-            lexical = self._lexical_hits(query, stock_code, year, TOP_K_EACH)
+            filt = _metadata_filter(stock_code, year) or {}
+            if filters.get("filename"):
+                filt["filename"] = filters["filename"]
+            vectors = self._vector_search(search_query, filt, TOP_K_EACH)
+            keywords = self._bm25_search(search_query, filt, TOP_K_EACH)
+            vector_hits = [doc for doc, _ in vectors]
+            bm25_hits = [doc for doc, _ in keywords]
+            scores = {}
+            fused = reciprocal_rank_fusion(vector_hits, bm25_hits, scores=scores)
+            lexical = self._lexical_hits(query, filt, TOP_K_EACH)
+            if trace is not None:
+                trace.append(dict(
+                    filters=filt, vectors=vectors, keywords=keywords, lexical=lexical,
+                    fused=[(doc, scores[_doc_key(doc)]) for doc in fused],
+                ))
             if lexical:
                 seen = {_doc_key(doc) for doc in lexical}
                 merged = list(lexical)
@@ -435,7 +456,8 @@ class AnnualReportRetriever:
             for group in per_target:
                 if i < len(group):
                     interleaved.append(group[i])
-        ranked = self._prefer_current_period(self._rerank(query, interleaved), query)
+        ranked = self._rerank(query, interleaved) if self.use_rerank else interleaved
+        ranked = self._prefer_current_period(ranked, query)
         return self._select(ranked, targets)
 
     def _prefer_current_period(self, ranked: list, query: str) -> list:
@@ -444,7 +466,7 @@ class AnnualReportRetriever:
         这里把不含这些对照列、且命中指标原文的片段提前。
         """
         terms = self._matched_terms(query)
-        years = extract_years(query)
+        years = extract_years(query, self.years)
         if not terms or not ranked:
             return ranked
 
@@ -469,7 +491,10 @@ def format_docs(docs) -> str:
         company = meta.get("company_name", "")
         year = meta.get("year", "")
         page = meta.get("page", "")
-        label = f"[{i}] {company} {year}年报".strip()
+        name = f"{company} {year}年报" if company and year else meta.get("filename", "")
+        if meta.get("uploaded"):
+            name = meta["filename"]
+        label = f"[{i}] {name}".strip()
         if page != "":
             try:
                 label += f" 第{int(page) + 1}页"

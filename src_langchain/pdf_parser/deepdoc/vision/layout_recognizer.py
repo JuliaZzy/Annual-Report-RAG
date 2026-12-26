@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from huggingface_hub import snapshot_download
 
-from pdf_parser.paths import deepdoc_model_dir
+from ...paths import deepdoc_model_dir
 from .recognizer import Recognizer
 from .operators import nms
 

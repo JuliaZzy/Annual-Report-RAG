@@ -1,6 +1,6 @@
 # PDF 解析
 pdfplumber>=0.10.0
-pymupdf>=1.23.0          # 即 fitz，原生版仍用
+pymupdf>=1.24.0          # PDF 文本与表格提取
 pytesseract>=0.3.10      # OCR，需配合 tesseract-ocr 安装
 Pillow>=10.0.0
 # LangChain 链路的 DeepDOC（代码在 src_langchain/pdf_parser/，权重在 models/deepdoc/）
@@ -41,6 +41,7 @@ datasets>=2.18.0
 
 # HTTP 服务
 fastapi>=0.110.0
+python-multipart>=0.0.9  # PDF 上传
 uvicorn>=0.29.0
 
 # 工具

@@ -24,7 +24,7 @@ _PARSER_CLS = None
 def _parser_cls():
     global _PARSER_CLS
     if _PARSER_CLS is None:
-        from pdf_parser.deepdoc.parser.pdf_parser import RAGFlowPdfParser
+        from .deepdoc.parser.pdf_parser import RAGFlowPdfParser
         _PARSER_CLS = RAGFlowPdfParser
     return _PARSER_CLS
 

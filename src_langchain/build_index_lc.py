@@ -42,7 +42,10 @@ def report_identity(pdf_path: Path) -> tuple[str, str, str]:
     下载脚本的文件名是「代码_年份_公司_标题」，手工放入的文件常常只有公司名和年份。
     代码能对上 rag_chain_lc.COMPANIES 时优先用代码；没有代码时用公司名反查。
     """
-    from rag_chain_lc import COMPANIES
+    if __package__:
+        from .rag_chain_lc import COMPANIES
+    else:
+        from rag_chain_lc import COMPANIES
 
     stem = pdf_path.stem
     by_code = {code: names for code, names in COMPANIES}
@@ -83,13 +86,27 @@ def report_identity(pdf_path: Path) -> tuple[str, str, str]:
     return stock_code, year, company_name
 
 
+def annotate_report(docs, pdf_path: Path):
+    """网页上传与批量建库使用相同的年报元数据。"""
+    stock_code, year, company_name = report_identity(pdf_path)
+    for doc in docs:
+        doc.metadata.update(
+            stock_code=stock_code, year=year, company_name=company_name,
+            filename=pdf_path.name,
+        )
+    return docs
+
+
 def load_documents():
     """
     DeepDOC 每份年报输出若干 Document。
     表格块 metadata["block_type"] == "table"，正文是 "text"。
     page 从 0 计。股票代码、公司、年份从文件名识别后写入 metadata。
     """
-    from pdf_parser import parse_pdf
+    if __package__:
+        from .pdf_parser import parse_pdf
+    else:
+        from pdf_parser import parse_pdf
 
     pdf_files = sorted(RAW_DIR.glob("*.pdf"))
     if not pdf_files:
@@ -99,13 +116,7 @@ def load_documents():
     for pdf_path in pdf_files:
         logger.info(f"解析: {pdf_path.name}")
         docs = parse_pdf(pdf_path)
-        stock_code, year, company_name = report_identity(pdf_path)
-        for doc in docs:
-            doc.metadata["stock_code"] = stock_code
-            doc.metadata["year"] = year
-            doc.metadata["company_name"] = company_name
-            doc.metadata["filename"] = pdf_path.name
-        all_docs.extend(docs)
+        all_docs.extend(annotate_report(docs, pdf_path))
 
     n_table = sum(1 for doc in all_docs if doc.metadata.get("block_type") == "table")
     logger.info(f"共解析 {len(all_docs)} 块（表格 {n_table}），来自 {len(pdf_files)} 个文件")
