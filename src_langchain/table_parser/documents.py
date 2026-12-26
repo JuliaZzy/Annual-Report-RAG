@@ -11,8 +11,8 @@ from .context import AMOUNT, compact, rows_of, paths_for_row
 from .grid import grid_errors
 
 
-def _table_chunks(t, max_chars=500):
-    paths = t['column_paths']
+def _table_rows(t):
+    """Serialize a single physical table, even when its column labels change mid-table."""
     prefix = ' | '.join(
         dict.fromkeys(
             x
@@ -28,16 +28,13 @@ def _table_chunks(t, max_chars=500):
         )
     )
     group, inherited = '', {}
-    pieces, size = [], len(prefix)
+    pieces = []
     rows = rows_of(t)
     consumed = set()
     for r, row in rows.items():
         if r < t['header_start'] + t['header_rows']:
             continue
         if any(h['start'] <= r < h['start'] + h['depth'] for h in t.get('header_sections', [])):
-            if pieces:
-                yield prefix, pieces
-                pieces, size = [], len(prefix)
             inherited, group = {}, ''
             continue
         paths = paths_for_row(t, r)
@@ -70,13 +67,8 @@ def _table_chunks(t, max_chars=500):
         line = '；'.join(pairs)
         if group and group != line and len(cells) > 1:
             line = group + ' | ' + line
-        if pieces and size + len(line) + 1 > max_chars:
-            yield prefix, pieces
-            pieces, size = [], len(prefix)
         pieces.append((r, row_end, line))
-        size += len(line) + 1
-    if pieces:
-        yield prefix, pieces
+    return prefix, pieces
 
 
 def documents(item, pdf_path):
@@ -86,31 +78,30 @@ def documents(item, pdf_path):
     for t in item['tables']:
         if t['status'] != 'ok' or t.get('checks') or grid_errors(t['structure'], complete=True):
             continue
-        for prefix, lines in _table_chunks(t):
-            meta = dict(
-                source,
-                page=t['page'] - 1,
-                block_type='table',
-                table_id=t['table_id'],
-                logical_table_id=t['logical_table_id'],
-                row_start=lines[0][0],
-                column_paths=paths_for_row(t, lines[0][0]),
-                row_end=lines[-1][1],
-                **{
-                    k: t.get(k)
-                    for k in (
-                        'title',
-                        'unit',
-                        'currency',
-                        'scope',
-                        'section_path',
-                        'normalized_box',
-                        'header_source',
-                    )
-                },
-            )
-            content = '\n'.join([prefix] + [line for _, _, line in lines]).strip()
-            chunks.append(Document(page_content=content, metadata=meta))
+        prefix, lines = _table_rows(t)
+        if not lines:
+            continue
+        meta = dict(
+            source,
+            page=t['page'] - 1,
+            block_type='table',
+            table_id=t['table_id'],
+            logical_table_id=t['logical_table_id'],
+            row_start=lines[0][0],
+            row_end=lines[-1][1],
+            column_paths=t['column_paths'],
+            **{
+                k: t.get(k)
+                for k in ('title', 'unit', 'currency', 'scope', 'section_path', 'normalized_box', 'header_source')
+            },
+        )
+        if t.get('header_sections'):
+            meta['header_sections'] = [
+                {k: section[k] for k in ('start', 'depth', 'column_paths')}
+                for section in t['header_sections']
+            ]
+        content = '\n'.join([prefix] + [line for _, _, line in lines]).strip()
+        chunks.append(Document(page_content=content, metadata=meta))
     by_page = {}
     for b in item['blocks']:
         if b.get('status') != 'ok':

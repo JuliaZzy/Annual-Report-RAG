@@ -8,6 +8,8 @@ drops rows, shrinks spans, invents columns, or promotes body rows into headers.
 import re
 from html.parser import HTMLParser
 
+from .normalize import clean_text
+
 
 def _html_body(text):
     match = re.search(r'```(?:html)?\s*(.*?)```', text or '', re.I | re.S)
@@ -74,7 +76,7 @@ class _HtmlTables(HTMLParser):
             return
         if tag in ('td', 'th') and self.cell is not None and self.row is not None:
             self.cell['raw_text'] = self.cell['text']
-            self.cell['text'] = self.cell['text'].strip()
+            self.cell['text'] = clean_text(self.cell['text'])
             self.row['cells'].append(self.cell)
             self.cell = None
         elif tag == 'tr' and self.row is not None:

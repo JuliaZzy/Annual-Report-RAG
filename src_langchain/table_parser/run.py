@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    from table_parser.pipeline import run
+    from .pipeline import run
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--files', type=Path, default=ROOT / 'data' / 'raw_pdf')
     parser.add_argument('--out-dir', type=Path, default=ROOT / 'data' / 'parsed_tables_v6')

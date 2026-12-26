@@ -129,6 +129,21 @@ class TableParsing(unittest.TestCase):
         self.assertIn('2023年：90', docs[0].page_content)
         self.assertEqual(docs[0].metadata['page'], 1)
 
+    def test_long_tables_stay_separate_and_complete_on_the_same_page(self):
+        rows = [['项目', '期末余额']] + [[f'科目{i}', f'{i}.00'] for i in range(100)]
+        first = table(rows, title='合并资产负债表')
+        second = table([['项目', '本期金额'], ['其他项目', '64.00']])
+        second['table_id'] = 'other-table-same-page'
+        attach_context([first, second], [])
+        a, b = documents({'tables': [first, second], 'blocks': []}, self.pdf)
+        self.assertGreater(len(a.page_content), 1000)
+        self.assertEqual((a.metadata['row_start'], a.metadata['row_end']), (1, 100))
+        self.assertEqual(a.page_content.splitlines()[1:], [f'项目：{name}；期末余额：{value}' for name, value in rows[1:]])
+        self.assertNotIn('其他项目', a.page_content)
+        self.assertIn('其他项目', b.page_content)
+        self.assertEqual(a.metadata['page'], b.metadata['page'])
+        self.assertNotEqual(a.metadata['table_id'], b.metadata['table_id'])
+
     def test_alerts(self):
         t = table([['项目', '2023年'], ['甲', '1,110,568485,905'], ['乙', '5O'], ['丙', '33'], ['丁', '44']])
         self.assertEqual({a['reason'] for a in suspects(t)}, {'joined_numbers', 'number_format'})
@@ -224,16 +239,16 @@ class TableParsing(unittest.TestCase):
         with self.assertRaises(ValueError):
             stitch(table([['h'], ['a'], ['b']]), table([['h'], ['c'], ['d']]), 1)
 
-    def test_identity_includes_token_limits_and_chunk_rows(self):
+    def test_identity_includes_token_limits_and_whole_table_range(self):
         self.pdf.write_bytes(b'example')
         key = p._cache_config(self.pdf, self.client, True, False)
         with patch.dict(os.environ, {'PATCH_MAX_OUTPUT_TOKENS': '99999'}):
             self.assertNotEqual(key, p._cache_config(self.pdf, self.client, True, False))
         t = table([['项目', '2023年']] + [['a' * 100, str(i)] for i in range(20)])
         attach_context([t], [])
-        docs = documents({'tables': [t], 'blocks': []}, self.pdf)
-        self.assertGreater(len(docs), 1)
-        self.assertEqual(len(docs), len(set(map(_doc_key, docs))))
+        [doc] = documents({'tables': [t], 'blocks': []}, self.pdf)
+        self.assertEqual(_doc_key(doc), 'fragment1|1|20')
+        self.assertEqual(len(doc.page_content.splitlines()), 21)
 
 
 if __name__ == '__main__':

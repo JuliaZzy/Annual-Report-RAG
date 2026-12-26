@@ -55,11 +55,14 @@ class BenchmarkTests(unittest.TestCase):
             ]
         )
         attach_context([t], [])
-        a, b = documents(dict(tables=[t], blocks=[]), Path("sample.pdf"))
-        self.assertIn("2023年：10", a.page_content)
-        self.assertIn("2023年末：17", b.page_content)
-        self.assertEqual(b.metadata["column_paths"][1], ["2023年末"])
-        self.assertEqual(b.metadata["row_start"], 3)
+        [doc] = documents(dict(tables=[t], blocks=[]), Path("sample.pdf"))
+        self.assertIn("2023年：10", doc.page_content)
+        self.assertIn("2023年末：17", doc.page_content)
+        self.assertEqual(doc.metadata["column_paths"][1], ["2023年"])
+        [section] = doc.metadata["header_sections"]
+        self.assertEqual(section["column_paths"][1], ["2023年末"])
+        self.assertEqual(section["start"] + section["depth"], 3)
+        self.assertEqual((doc.metadata["row_start"], doc.metadata["row_end"]), (1, 3))
 
     def test_spanning_cells_prevent_unsafe_split(self):
         t = table(

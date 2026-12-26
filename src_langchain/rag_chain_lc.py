@@ -1,7 +1,7 @@
 """
 RAG 问答链（LangChain LCEL 版）
 
-检索链路：公司/年份路由 → FAISS + BM25 混合召回 → RRF 融合 → bge-reranker 重排 → LLM 生成。
+检索链路：公司/年份路由 → pgvector + BM25 混合召回 → RRF 融合 → bge-reranker 重排 → LLM 生成。
 
 LCEL（LangChain Expression Language）核心概念：
   - 所有组件都是 Runnable（有 .invoke() / .stream() / .batch() 接口）
@@ -15,24 +15,29 @@ LCEL（LangChain Expression Language）核心概念：
   python rag_chain_lc.py --query "..." --with-sources  # 附带来源
 
 依赖：
-  pip install langchain langchain-openai langchain-community langchain-huggingface faiss-cpu
+  pip install -r requirements.txt
   export DASHSCOPE_API_KEY="sk-xxx"
 """
 
 import os
+import sys
 import re
 import argparse
 import logging
 from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src_langchain.statement_rows import balance_sheet_rows, match_rows
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
 BASE_DIR        = Path(__file__).parent.parent
-TABLE_INDEX = BASE_DIR / "vectorstore" / "faiss_lc_v6"
-VECTORSTORE_DIR = (TABLE_INDEX if all((TABLE_INDEX / name).is_file() for name in ("index.faiss","index.pkl"))
-                   else BASE_DIR / "vectorstore" / "faiss_lc")
 MODELS_DIR      = BASE_DIR / "models"
 BGE_MODEL_PATH  = MODELS_DIR / "bge-small-zh-v1.5"
 
@@ -41,7 +46,7 @@ RERANKER_PATH   = MODELS_DIR / "bge-reranker-base"
 # bge 中文检索的官方 query 指令。只加在查询侧，文档向量建库时不加。
 BGE_QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
 
-# 语料里只有这 5 家、这 3 年。路由时按长名称优先，避免「平安」这类短词误伤。
+# 内置语料的公司别名和年份。检索器加载时还会读入上传报告的公司和年份。
 COMPANIES = (
     ("600519", ("贵州茅台", "茅台")),
     ("000858", ("五粮液",)),
@@ -51,11 +56,11 @@ COMPANIES = (
 )
 CORPUS_YEARS = range(2021, 2024)
 
-TOP_K_EACH   = 8     # 每个（公司, 年份）目标，向量和 BM25 各取多少
-RERANK_POOL  = 24    # 送进 CrossEncoder 的候选上限
-TOP_K_SINGLE = 4     # 单公司单年，交给 LLM 的条数
-TOP_K_EACH_FINAL = 2 # 多年份 / 多公司时，每个目标至少保留的条数
-TOP_K_MULTI  = 6
+TOP_K_EACH = 20          # 每个目标的单路召回数和融合候选数
+RERANK_BATCH_SIZE = 24  # 所有候选分批打分
+TOP_K_SINGLE = 10        # 单目标的上下文条数
+MIN_PER_TARGET = 2      # 多目标查询按组选择，候选不足时保留实际数量
+MAX_PER_TARGET = 5
 RRF_K        = 60
 
 # 问题里出现这些词时，优先召回正文里真正写了该指标的块。
@@ -76,20 +81,7 @@ SPECIFIC_TERMS = (
 )
 
 
-def load_project_env() -> None:
-    """读取项目根目录 .env。已存在的环境变量优先，不覆盖。"""
-    env_path = BASE_DIR / ".env"
-    if not env_path.exists():
-        return
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
-
-
-load_project_env()
+load_dotenv(BASE_DIR / ".env")
 
 DASHSCOPE_URL   = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 LLM_MODEL       = "qwen-plus"
@@ -102,7 +94,9 @@ SYSTEM_PROMPT = """你是一个专业的财务分析助手，专门回答关于�
 3. 资料不足以回答时，直接说"根据提供的资料无法回答此问题"。
 4. 不回答实时股价、买卖建议和个人财富。年报没有写明的未来计划，不要当成确定事实。
 5. 同一张表经常并列本年和上年。只取问题所问年份、或标注为「本期」的数字；「上期」「上年」「调整前」的数字不要当成答案。
-6. 引用数据时在句末标注来源编号，例如：营业收入为14,769,360.50万元[1]。回答简洁。"""
+6. 每个数据结论后紧跟本轮支持它的资料编号，如[1]。同一结论有多份依据时连续标注，如[1][2]。不得编造编号。
+7. 询问研发费用时，若已指定口径，只回答该口径。未指定且资料同时支持合并和母公司口径时，分列两项并各自引用。仅有一种时标明该口径。不得把合并数当作子公司单体数，也不得将研发投入直接当作研发费用。回答简洁。
+8. 询问资产负债表中多个项目下的同名子项时，按主项目逐一核对紧随的“其中”行。未指定口径时优先合并报表，写明口径。账面价值默认取期末余额。不得借用主项目合计、期初余额、本期增加额、原值或某个研发项目的数字。子项行存在但金额栏为空时写“该行未列金额”并引用该行，不推断为零。未找到对应行或列名不明时说明证据不足。"""
 # ── 组件初始化 ────────────────────────────────────────────────────────────────
 
 def get_llm():
@@ -137,47 +131,42 @@ def get_embeddings():
     )
 
 
-def get_vectorstore(embeddings, index_dir=VECTORSTORE_DIR):
-    """加载已构建的 FAISS 向量库。"""
-    from langchain_community.vectorstores import FAISS
+def get_vectorstore(embeddings):
+    """命令行与评估读取同一个 PostgreSQL 语料库。"""
+    from src_langchain.db import ensure_schema
+    from src_langchain.vector_store import PostgresVectorStore
 
-    if not index_dir.exists():
-        raise FileNotFoundError(
-            f"向量库不存在: {index_dir}\n"
-            "请先运行: python src_langchain/build_index_lc.py"
-        )
-    return FAISS.load_local(
-        str(index_dir),
-        embeddings,
-        allow_dangerous_deserialization=True,   # FAISS 本地加载需要此标志
-    )
+    ensure_schema()
+    store = PostgresVectorStore(embeddings)
+    if not store.documents:
+        raise RuntimeError("知识库为空，请先迁移可信旧索引或执行 python src_langchain/build_index_lc.py")
+    return store
 
-
-# ── LCEL 链构建 ───────────────────────────────────────────────────────────────
 
 # ── 查询路由 / 混合检索 / 重排 ────────────────────────────────────────────────
 
-def extract_companies(question: str) -> list[str]:
-    """从问题里识别股票代码。一家公司只记一次。"""
+def extract_companies(question: str, companies=COMPANIES) -> list[str]:
+    """优先用股票代码标识公司，缺少代码时用已识别的公司名。"""
     found = []
-    for code, aliases in COMPANIES:
-        if any(alias in question for alias in aliases):
+    for code, aliases in companies:
+        if any(alias in question for alias in aliases) or re.search(rf"(?<!\d){re.escape(code)}(?!\d)", question):
             found.append(code)
     return found
 
 
 def extract_years(question: str, corpus_years=CORPUS_YEARS) -> list[str]:
     """识别单一年份，以及「2021年至2023年」这类区间。"""
-    years = {int(y) for y in re.findall(r"20\d{2}", question)}
+    years = {int(y) for y in re.findall(r"(?<!\d)20\d{2}(?!\d)", question)}
     for match in re.finditer(r"(20\d{2})\s*年?\s*(?:至|到|—|–|-|~|～)\s*(20\d{2})", question):
         start, end = int(match.group(1)), int(match.group(2))
         years.update(range(min(start, end), max(start, end) + 1))
     return [str(year) for year in sorted(years) if year in corpus_years]
 
 
-def retrieval_targets(question: str, corpus_years=CORPUS_YEARS, stock_code=None, year=None) -> list[tuple[Optional[str], Optional[str]]]:
+def retrieval_targets(question: str, corpus_years=CORPUS_YEARS, stock_code=None, year=None,
+                      aliases=COMPANIES) -> list[tuple[Optional[str], Optional[str]]]:
     """拆分公司和年份检索目标，显式过滤条件优先。"""
-    companies = [stock_code] if stock_code else extract_companies(question)
+    companies = [stock_code] if stock_code else extract_companies(question, aliases)
     years = [str(year)] if year else extract_years(question, corpus_years)
     if companies and years:
         return [(code, year) for code in companies for year in years]
@@ -245,7 +234,7 @@ class AnnualReportRetriever:
     """
     LangChain BaseRetriever：
       1. 从问题解析公司和年份，按目标分别检索
-      2. 每个目标做 FAISS + jieba BM25，再用 RRF 融合
+      2. 每个目标做 pgvector + jieba BM25，再用 RRF 融合
       3. bge-reranker-base 精排；多目标时按公司/年份配额保留，避免一边挤掉另一边
     """
 
@@ -254,12 +243,29 @@ class AnnualReportRetriever:
 
         self.vectorstore = vectorstore
         self.use_rerank = use_rerank
+        docs = vectorstore.documents
+        aliases = {code: set(names) for code, names in COMPANIES}
+        names_without_code = set()
+        for doc in docs:
+            code, name = doc.metadata.get("stock_code"), doc.metadata.get("company_name")
+            if code and name:
+                aliases.setdefault(code, set()).add(name)
+            elif name:
+                names_without_code.add(name)
+        self.names_without_code = names_without_code
+        # 同名报告只有一部分带代码时，直接按名称查全，避免重复检索。
+        for names in aliases.values():
+            names.difference_update(names_without_code)
+        for name in sorted(names_without_code):
+            aliases[name] = {name}
+        self.companies = tuple(aliases.items())
+        self.statement_rows = list(balance_sheet_rows(docs))
         self.years = {
-            int(doc.metadata["year"]) for doc in vectorstore.docstore._dict.values()
+            int(doc.metadata["year"]) for doc in docs
             if re.fullmatch(r"20\d{2}", str(doc.metadata.get("year", "")))
         }
         self._bm25 = None
-        self._bm25_docs = None
+        self._bm25_docs = docs
         self._reranker = None
         self._impl = self._build_retriever(BaseRetriever)
 
@@ -284,11 +290,10 @@ class AnnualReportRetriever:
         import jieba
         from rank_bm25 import BM25Okapi
 
-        docs = list(self.vectorstore.docstore._dict.values())
+        docs = self._bm25_docs
         logger.info(f"构建 BM25 索引（{len(docs)} 个 chunk，首次提问会稍慢）...")
         tokenized = [list(jieba.cut(doc.page_content)) for doc in docs]
         self._bm25 = BM25Okapi(tokenized)
-        self._bm25_docs = docs
         logger.info("BM25 索引完成")
 
     def _ensure_reranker(self):
@@ -303,7 +308,6 @@ class AnnualReportRetriever:
     def _vector_search_scored(self, query: str, filt, k: int) -> list:
         pairs = self.vectorstore.similarity_search_with_score(
             BGE_QUERY_PREFIX + query, k=k, filter=filt,
-            fetch_k=self.vectorstore.index.ntotal if filt else k,
         )
         return [(doc, float(score)) for doc, score in pairs]
 
@@ -311,6 +315,8 @@ class AnnualReportRetriever:
         import jieba
         import numpy as np
 
+        if not self._bm25_docs:
+            return []
         self._ensure_bm25()
         scores = self._bm25.get_scores(list(jieba.cut(query)))
         order = np.argsort(scores)[::-1]
@@ -333,46 +339,41 @@ class AnnualReportRetriever:
         if not self.use_rerank:
             return [(doc, 0.0) for doc in docs]
         self._ensure_reranker()
-        pool = docs[:RERANK_POOL]
-        pairs = [(query, doc.page_content[:1800]) for doc in pool]
-        scores = self._reranker.predict(pairs, show_progress_bar=False)
+        pairs = [(query, doc.page_content) for doc in docs]
+        scores = self._reranker.predict(
+            pairs, batch_size=RERANK_BATCH_SIZE, show_progress_bar=False,
+        )
         return [
             (doc, float(score))
-            for score, doc in sorted(zip(scores, pool), key=lambda item: -float(item[0]))
+            for score, doc in sorted(zip(scores, docs), key=lambda item: -float(item[0]))
         ]
 
     def _rerank(self, query: str, docs: list) -> list:
         return [doc for doc, _score in self._rerank_scored(query, docs)]
 
-    def _select(self, ranked: list, targets: list) -> list:
-        if len(targets) <= 1:
+    def _select(self, ranked: list, per_target: list, extra_keys: set) -> list:
+        """沿用检索时的分组，未限定年份或公司时也只按提问指定的维度计数。"""
+        if len(per_target) <= 1:
             return ranked[:TOP_K_SINGLE]
 
-        buckets: dict[tuple, list] = {}
-        for doc in ranked:
-            meta = doc.metadata or {}
-            key = (str(meta.get("stock_code", "")), str(meta.get("year", "")))
-            buckets.setdefault(key, []).append(doc)
-
+        group_of = {
+            _doc_key(doc): index
+            for index, group in enumerate(per_target)
+            for doc in group
+        }
+        counts = [0] * len(per_target)
         selected = []
         seen = set()
-        for docs in buckets.values():
-            for doc in docs[:TOP_K_EACH_FINAL]:
-                key = _doc_key(doc)
-                if key in seen:
-                    continue
-                seen.add(key)
-                selected.append(doc)
-                if len(selected) >= TOP_K_MULTI:
-                    return selected
         for doc in ranked:
             key = _doc_key(doc)
-            if key in seen:
+            group = group_of[key]
+            if key in seen or counts[group] >= MAX_PER_TARGET:
+                continue
+            if counts[group] >= MIN_PER_TARGET and key not in extra_keys:
                 continue
             seen.add(key)
+            counts[group] += 1
             selected.append(doc)
-            if len(selected) >= TOP_K_MULTI:
-                break
         return selected
 
     def _matched_terms(self, query: str) -> list[str]:
@@ -381,7 +382,7 @@ class AnnualReportRetriever:
     def _lexical_hits(self, query: str, filt, k: int) -> list:
         """在该公司该年份里，找出正文包含指标原文的块，并按 BM25 排序。"""
         terms = self._matched_terms(query)
-        if not terms:
+        if not terms or not self._bm25_docs:
             return []
         self._ensure_bm25()
         # 「销售毛利率」在正文里常常只写成「毛利率」，按从具体到宽泛逐个退让
@@ -423,25 +424,31 @@ class AnnualReportRetriever:
             filters["stock_code"] = stock_code
         if year:
             filters["year"] = str(year)
-        targets = retrieval_targets(query, self.years)
         if filters.get("filename"):
             targets = [(None, None)]
         else:
-            targets = list(dict.fromkeys(
-                (filters.get("stock_code", code), filters.get("year", target_year))
-                for code, target_year in targets
-            ))
+            targets = retrieval_targets(query, self.years, filters.get("stock_code") or filters.get("company_name"),
+                                        filters.get("year"), self.companies)
         terms = self._matched_terms(query)
         # 把指标词再拼一次，避免长问题把「基本每股收益」「毛利率」的权重冲掉
-        search_query = query if not terms else f"{query} {terms[0]}"
+        base_query = query if not terms else f"{query} {terms[0]}"
         per_target = []
         vec_results = []
         bm25_results = []
         rrf_results = []
-        for target_code, target_year in targets:
+        extra_keys = set()
+        table_ranks = {}
+        for company, target_year in targets:
+            target_code = None if company in self.names_without_code else company
             filt = _metadata_filter(target_code, target_year) or {}
+            if company in self.names_without_code:
+                filt["company_name"] = company
             if filters.get("filename"):
                 filt["filename"] = filters["filename"]
+            table_hits, rewritten = match_rows(self.statement_rows, query, filt)
+            table_matches = {_doc_key(doc): labels for doc, labels in table_hits}
+            table_ranks.update({key: i for i, key in enumerate(table_matches)})
+            search_query = rewritten or base_query
             vector_scored = self._vector_search_scored(search_query, filt, TOP_K_EACH)
             bm25_scored = self._bm25_search_scored(search_query, filt, TOP_K_EACH)
             vector_hits = [doc for doc, _score in vector_scored]
@@ -449,27 +456,24 @@ class AnnualReportRetriever:
             scores = {}
             fused = reciprocal_rank_fusion(vector_hits, bm25_hits, scores=scores)
             lexical = self._lexical_hits(query, filt, TOP_K_EACH)
+            # 结构命中与指标命中独立于两路 top-k。先去重，再截断，保留每个主项的证据。
+            merged = {_doc_key(doc): doc for doc, _ in table_hits}
+            for doc in lexical + fused:
+                merged.setdefault(_doc_key(doc), doc)
+            selected_group = list(merged.values())[:TOP_K_EACH]
             if trace is not None:
                 trace.append(dict(filters=filt, vectors=vector_scored, keywords=bm25_scored,
-                                  lexical=lexical, fused=[(doc, scores[_doc_key(doc)]) for doc in fused]))
-            if lexical:
-                seen = {_doc_key(doc) for doc in lexical}
-                merged = list(lexical)
-                for doc in fused:
-                    key = _doc_key(doc)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    merged.append(doc)
-                selected_group = merged[:TOP_K_EACH]
-            else:
-                selected_group = fused[:TOP_K_EACH]
+                                  search_query=search_query, table_matches=table_matches, lexical=lexical,
+                                  fused=[(doc, scores.get(_doc_key(doc), 0.0)) for doc in selected_group]))
             per_target.append(selected_group)
 
             vec_rank_map = {_doc_key(doc): rank for rank, (doc, _score) in enumerate(vector_scored, 1)}
             bm25_rank_map = {_doc_key(doc): rank for rank, (doc, _score) in enumerate(bm25_scored, 1)}
             lexical_keys = {_doc_key(doc) for doc in lexical}
-            fused_scores = _rrf_score_map(vector_hits, bm25_hits)
+            # 每组前两条之外，补充表格子项、指标词或两路共同命中的候选。
+            extra_keys.update(lexical_keys)
+            extra_keys.update(table_matches)
+            extra_keys.update(vec_rank_map.keys() & bm25_rank_map.keys())
             for rank, (doc, score) in enumerate(vector_scored, 1):
                 vec_results.append({
                     "doc": doc, "rank": rank, "score": score,
@@ -485,14 +489,15 @@ class AnnualReportRetriever:
                 rrf_results.append({
                     "doc": doc,
                     "rank": rank,
-                    "score": fused_scores.get(key, 0.0),
+                    "score": scores.get(key, 0.0),
                     "vec_rank": vec_rank_map.get(key),
                     "bm25_rank": bm25_rank_map.get(key),
                     "lexical": key in lexical_keys,
+                    "table_matches": table_matches.get(key, []),
                     "stock_code": target_code,
                     "year": target_year,
                 })
-        # 交错合并，避免多年份时排在前面的年份占满重排名额
+        # 交错合并，未开启重排或分数相同时，让各组靠前的片段优先出现。
         interleaved = []
         for i in range(TOP_K_EACH):
             for group in per_target:
@@ -501,7 +506,10 @@ class AnnualReportRetriever:
         rerank_scored = self._rerank_scored(query, interleaved)
         rerank_score_map = {_doc_key(doc): score for doc, score in rerank_scored}
         ranked = self._prefer_current_period([doc for doc, _score in rerank_scored], query)
-        final_docs = self._select(ranked, targets)
+        if table_ranks:
+            # 空白子行的语义得分常常很低，但仍是回答该项是否列金额的直接证据。
+            ranked.sort(key=lambda doc: table_ranks.get(_doc_key(doc), TOP_K_EACH))
+        final_docs = self._select(ranked, per_target, extra_keys)
         return {
             "targets": targets,
             "vec_results": vec_results,
@@ -690,13 +698,12 @@ def main():
     parser = argparse.ArgumentParser(description="年报 RAG 问答（LangChain LCEL 版）")
     parser.add_argument("--query",        type=str, default=None)
     parser.add_argument("--with-sources", action="store_true", help="输出结果时附带来源文档片段")
-    parser.add_argument("--index-dir", type=Path, default=VECTORSTORE_DIR)
     args = parser.parse_args()
 
     logger.info("加载 embedding 模型...")
     embeddings  = get_embeddings()
     logger.info("加载向量库...")
-    vectorstore = get_vectorstore(embeddings, args.index_dir)
+    vectorstore = get_vectorstore(embeddings)
 
     if args.with_sources:
         chain = build_chain_with_sources(vectorstore)
@@ -726,7 +733,7 @@ def main():
         run_query(args.query)
     else:
         print("年报 RAG 问答系统（LangChain LCEL 版）")
-        print(f"模型：{LLM_MODEL}  |  向量库：{args.index_dir}")
+        print(f"模型：{LLM_MODEL}  |  向量库：PostgreSQL / pgvector")
         print("输入 'exit' 退出\n")
         while True:
             try:

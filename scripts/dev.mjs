@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'
@@ -11,9 +11,18 @@ if (!existsSync(python)) {
   process.exit(1)
 }
 
+const envFile = existsSync('.env') ? readFileSync('.env', 'utf8') : ''
+if (!process.env.RAG_DATABASE_URL && !/^[ \t]*(?:export[ \t]+)?RAG_DATABASE_URL[ \t]*=[ \t]*[^\s#]+/m.test(envFile)) {
+  const db = spawnSync('docker', ['compose', 'up', '-d', '--wait', 'postgres'], { stdio: 'inherit' })
+  if (db.status !== 0) {
+    console.error('数据库启动失败，请检查 Docker、.env 和 RAG_DB_PORT。')
+    process.exit(1)
+  }
+}
+
 const server = spawn(python, [
-  '-m', 'uvicorn', 'src.serve:app', '--host', '127.0.0.1', '--port', port,
-  '--reload', '--reload-dir', 'src', '--reload-dir', 'src_langchain',
+  '-m', 'uvicorn', 'src_langchain.serve:app', '--host', '127.0.0.1', '--port', port,
+  '--reload', '--reload-dir', 'src_langchain',
 ], { stdio: 'inherit' })
 
 const startup = new AbortController()
